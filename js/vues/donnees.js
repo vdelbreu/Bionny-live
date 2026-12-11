@@ -1,6 +1,7 @@
 // Onglet Données : un sous-onglet par mesure. En haut le détail du jour choisi (avec une phrase qui explique),
 // en dessous la tendance sur 7, 30 ou 90 jours et le calendrier du mois (touche un jour pour le détailler).
-import { duree, cleJour, debutJour, moyenne, nuitMuette, MIN, H, JOUR } from '../sante.js';
+import { duree, cleJour, debutJour, moyenne, MIN, H, JOUR } from '../sante.js';
+import { nuitNonPortee } from '../sommeil.js';
 import { hypnogramme, colonnes, plages, courbe, calendrier, esc, hm, dateCourte } from '../graphes.js';
 import { ZONES } from '../coeur.js';
 import { repere, joursPasses, decalerJour } from '../stats.js';
@@ -93,8 +94,8 @@ const dansJour = (serie, cle, avant = 0) => { const d0 = debutJour(cle); return 
 const DETAILS = {
   sommeil(c, cle) {
     const n = c.J.get(cle)?.nuit;
-    if (!n) return rien(!c.D.exemple && nuitMuette(c.D, cle, c.maintenant)
-      ? "Le bracelet n'a rien mesuré cette nuit-là, ni pouls ni mouvement : retiré, déchargé ou éteint. Rien n'est deviné."
+    if (!n) return rien(!c.D.exemple && nuitNonPortee(c.D, cle, c.maintenant)
+      ? "Bracelet pas porté cette nuit-là : sans pouls, pas de nuit. Rien n'est deviné."
       : 'Pas de nuit enregistrée pour ce jour.');
     const obj = c.R.objectif * MIN;
     const fc = c.D.fc.filter(x => x.t >= n.debutLit && x.t <= n.finLit);

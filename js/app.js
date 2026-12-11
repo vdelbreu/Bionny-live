@@ -1,5 +1,6 @@
 // ViaWrist : point d'entrée. Stockage, réglages, navigation, imports (bracelet, sauvegarde, raccourci Santé), rendu des vues.
-import { parseImport, fusionner, vide, nuits as calculerNuits, nuitMuette, SEUIL_EVEIL, lireHash, cleJour, debutJour, duree, JOUR } from './sante.js';
+import { parseImport, fusionner, vide, lireHash, cleJour, debutJour, duree, JOUR } from './sante.js';
+import { nuits as calculerNuits, nuitNonPortee, SEUIL_EVEIL } from './sommeil.js';
 import { impExemple } from './exemple.js';
 import { initInfobulles, hm } from './graphes.js';
 import { fcMaxTanaka } from './coeur.js';
@@ -151,7 +152,7 @@ function importerBracelet(imp) {
   D.majBracelet = t;
   D.synchros = [...(D.synchros || []), t].slice(-60);   // pour repérer une nuit arrêtée par la synchro
   sauverDonnees();
-  const nbNuits = calculerNuits({ ...vide(), sommeil: imp.sommeil }).length;
+  const nbNuits = calculerNuits({ ...vide(), fc: imp.fc, sommeil: imp.sommeil }, { seuil: R.seuilEveil }).length;
   toast(`Bracelet synchronisé : ${nbNuits} nuit${nbNuits > 1 ? 's' : ''} et ${nf(imp.fc.length)} mesures de pouls.`);
   rendre();
 }
@@ -428,18 +429,13 @@ function rendreReglages() {
   const controle = (nom, f, unite, attendu, e = '') => !f.assez
     ? `${nom} : pas encore assez de mesures pour vérifier, donc non affiché${e}.`
     : `${nom} : ${f.fiable ? 'affiché' : 'non affiché'}${e}. Pendant ton sommeil ${Math.round(f.nuit)}${unite}, éveillé ${Math.round(f.jour)}${unite} ; lien avec ton pouls ${f.r >= 0 ? '+' : '−'}${Math.abs(f.r).toFixed(2).replace('.', ',')} (${attendu}).`;
-  // nuits des 30 derniers jours, selon d'où viennent leurs heures (sante.js, nuits)
-  const ns30 = c.ns.filter(n => n.tst && n.fin > Date.now() - 30 * JOUR);
-  const etat = n => n.source === 'pouls' ? 'pouls' : n.controle === 'confirmee' ? (n.debutSource === 'pouls' || n.finSource === 'pouls' ? 'corrigee' : 'confirmee') : 'nonVerifiee';
-  const nb = e => ns30.filter(n => etat(n) === e).length;
-  const sommeil = ns30.length ? `Sommeil, ${ns30.length} nuit${ns30.length > 1 ? 's' : ''} sur 30 jours : ` + [
-    [nb('confirmee'), 'où ton pouls et le bracelet s\'accordent'], [nb('corrigee'), 'aux heures de ton pouls, phases du bracelet'],
-    [nb('pouls'), 'au pouls seul (bracelet muet ou ailleurs)'], [nb('nonVerifiee'), 'aux heures du bracelet (pas assez de pouls)'],
-  ].filter(([k]) => k).map(([k, t]) => `${k} ${k > 1 ? t.replace(/\(s\)/g, 's') : t.replace(/\(s\)/g, '')}`).join(', ') + '.' : 'Sommeil : pas encore de nuit à vérifier.';
-  // nuits où le bracelet n'a rien mesuré (retiré, déchargé, éteint) : ni comptées ni devinées, mais dites
-  const muettes = Array.from({ length: 30 }, (_, k) => cleJour(Date.now() - k * JOUR))
-    .filter(k => !c.ns.some(n => n.cle === k) && nuitMuette(D, k, Date.now()));
-  const sommeilMuet = muettes.length ? `Sommeil : ${muettes.length} nuit${muettes.length > 1 ? 's' : ''} sur 30 jours sans aucune mesure du bracelet (retiré, déchargé ou éteint), la dernière le ${new Date(debutJour(muettes[0])).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}. Rien n'y est deviné.` : null;
+  // nuits des 30 derniers jours (sommeil.js) : toutes d'après ton pouls ; nuits sans bracelet porté
+  const ns30 = c.ns.filter(n => n.tst && n.fin > Date.now() - 30 * JOUR), avecPhases = ns30.filter(n => n.aDesStades).length;
+  const sommeil = ns30.length ? `Sommeil, ${ns30.length} nuit${ns30.length > 1 ? 's' : ''} sur 30 jours, d'après ton pouls (au-dessus de ${R.seuilEveil} bpm : éveillé)`
+    + (avecPhases ? `, dont ${avecPhases} avec les phases du bracelet.` : '.') : "Sommeil : pas encore de nuit avec ton pouls.";
+  const sansBracelet = Array.from({ length: 30 }, (_, k) => cleJour(Date.now() - k * JOUR))
+    .filter(k => !c.ns.some(n => n.cle === k) && nuitNonPortee(D, k, Date.now()));
+  const sommeilMuet = sansBracelet.length ? `Sommeil : ${sansBracelet.length} nuit${sansBracelet.length > 1 ? 's' : ''} sur 30 jours sans le bracelet, rien n'y est deviné.` : null;
   $('#controles').innerHTML = [
     sommeil, sommeilMuet,
     controle('Variabilité', c.fiab.vfc, ' ms', 'attendu : plus haute la nuit, lien négatif', 'e'),

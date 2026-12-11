@@ -1,7 +1,8 @@
 // Coach : transforme tes données en conseils courts et concrets. Aucune invention : chaque phrase s'appuie sur une
 // mesure du bracelet ou une règle reconnue (OMS : 150 min d'effort par semaine ; ACSM : effort modéré dès 64 % de la
 // FC max, intense dès 77 %), et dit quand les données manquent. Pur, testé dans test/coach.test.js.
-import { duree, cleJour, debutJour, moyenne, ecartType, recuperation, norm, siestesFaites, MIN, JOUR } from './sante.js';
+import { duree, cleJour, debutJour, moyenne, ecartType, recuperation, norm, MIN, JOUR } from './sante.js';
+import { siestesFaites } from './sommeil.js';
 import { repere, joursPasses, decalerJour, comparerSemaines } from './stats.js';
 
 export const OBJECTIF_EFFORT = 150;     // minutes par semaine (OMS)

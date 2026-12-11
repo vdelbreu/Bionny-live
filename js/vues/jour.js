@@ -1,7 +1,8 @@
 // Onglet Aujourd'hui, sous le direct : ta forme, puis des tuiles de chiffres (sommeil, coucher, pas, effort, cœur,
 // oxygène). Un chiffre et deux mots par tuile ; toucher une tuile ouvre sa fiche : l'explication, le conseil et
 // l'action (heure de lever, sport déclaré). Le texte n'est que dans les fiches.
-import { duree, cleJour, debutJour, siestesFaites, siestesProbables, nuitMuette, silenceBracelet, JOUR } from '../sante.js';
+import { duree, cleJour, debutJour, JOUR } from '../sante.js';
+import { siestesFaites, siestesProbables, nuitNonPortee } from '../sommeil.js';
 import { esc, hm } from '../graphes.js';
 import { repere, decalerJour } from '../stats.js';
 import {
@@ -87,8 +88,8 @@ const aConfirmer = c => (c.D.exemple ? [] : siestesProbables(c.D, c.ns, c.mainte
 function tuileSommeil(c) {
   const n = derniereNuit(c), plan = planSommeil(c), e = etatSommeil(n, plan);
   const sieste = siestesDuJour(c).reduce((a, x) => a + x.fin - x.debut, 0), proposees = aConfirmer(c).length;
-  const muette = !n && nuitMuette(c.D, cleJour(c.maintenant), c.maintenant), silence = !n && silenceBracelet(c.D);
-  const sous = proposees ? 'sieste à confirmer ?' : muette ? 'bracelet muet cette nuit' : silence ? `aucune mesure depuis ${heure(minutes(silence))}` : !n ? 'pas de nuit' : sieste ? `cette nuit · + ${duree(sieste)} de sieste` : `cette nuit · ${e.court}`;
+  const pasPorte = !n && nuitNonPortee(c.D, cleJour(c.maintenant), c.maintenant);
+  const sous = proposees ? 'sieste à confirmer ?' : pasPorte ? 'bracelet pas porté' : !n ? 'pas de nuit' : sieste ? `cette nuit · + ${duree(sieste)} de sieste` : `cette nuit · ${e.court}`;
   return tuile({ id: 'sommeil', label: 'Sommeil', valeur: n ? duree(n.tst) : '–', niveau: proposees ? 'moyen' : e.niveau,
     barre: n ? barreProgression(n.tst, c.R.objectif * 60e3) : '', sous });
 }
@@ -136,8 +137,8 @@ const FICHES = {
   sommeil(c) {
     const n = derniereNuit(c), plan = planSommeil(c), s = semaine(c);
     const recentes = siestesFaites(c.D, c.ns).filter(x => x.fin > c.maintenant - 36 * 3600e3);
-    const muette = !n && !c.D.exemple && nuitMuette(c.D, cleJour(c.maintenant), c.maintenant), silence = !n && silenceBracelet(c.D);
-    const cle = muette ? MUETTE : silence ? silencieux(silence, c.D.majBracelet) : phraseSommeil(n, plan);
+    const pasPorte = !n && !c.D.exemple && nuitNonPortee(c.D, cleJour(c.maintenant), c.maintenant);
+    const cle = pasPorte ? PAS_PORTE : phraseSommeil(n, plan);
     return { titre: 'Sommeil', corps: `<p class="fiche-cle">${esc(cle)}</p>
       <div class="tuiles">
         ${n ? `<div><span>Cette nuit</span><strong>${duree(n.tst)}</strong><em>${heure(minutes(n.debut))} → ${heure(minutes(n.fin))}</em></div>` : ''}
@@ -207,18 +208,12 @@ const FICHES = {
   },
 };
 const minutes = t => { const d = new Date(t); return d.getHours() * 60 + d.getMinutes(); };
-// nuit sans aucune mesure (sante.js, nuitMuette) : on le dit plutôt que d'afficher une nuit vide ou devinée
-const MUETTE = "Ton bracelet n'a rien mesuré cette nuit, ni pouls ni mouvement : il était sans doute retiré, déchargé ou éteint. Porte-le chargé la nuit pour qu'elle compte.";
-const quand = t => {
-  const k = cleJour(t), jour = k === cleJour(Date.now()) ? "aujourd'hui" : k === decalerJour(cleJour(Date.now()), -1) ? 'hier' : new Date(t).toLocaleDateString('fr-FR', { weekday: 'long' });
-  return `${jour} à ${heure(minutes(t))}`;
-};
-const silencieux = (derniere, synchro) => `Aucune mesure reçue du bracelet depuis ${quand(derniere)}, et ta dernière synchro a eu lieu ${quand(synchro)} : il est peut-être déchargé, éteint ou retiré. Recharge-le et porte-le cette nuit.`;
+// pas de pouls cette nuit (sommeil.js, nuitNonPortee) : on le dit, rien n'est deviné
+const PAS_PORTE = "Tu n'as pas porté le bracelet cette nuit : sans pouls, pas de nuit. Rien n'est deviné.";
 
-// Heure de réveil : corrigeable, avec d'où viennent les heures (bracelet vérifié, ton pouls, toi)
+// Heure de réveil : corrigeable, avec d'où viennent les heures (ton pouls, ou toi)
 function reveilNuit(n) {
-  const note = n.finSource === 'toi' ? `Corrigé par toi, ${n.finAutoSource === 'pouls' ? 'ton pouls' : 'le bracelet'} disait ${heure(minutes(n.finAuto))}. <button class="lien" data-action="reveil-retablir" data-nuit="${n.cle}">Rétablir</button>`
-    : n.finProvisoire ? 'Le bracelet a arrêté ta nuit au moment de la synchro : corrige si tu étais réveillé avant.' : '';
+  const note = n.finSource === 'toi' ? `Corrigé par toi, ton pouls disait ${heure(minutes(n.finAuto))}. <button class="lien" data-action="reveil-retablir" data-nuit="${n.cle}">Rétablir</button>` : '';
   const origine = origineNuit(n);
   return `<label class="lever">Réveillé à <input type="time" id="reveilNuit" data-nuit="${n.cle}" value="${hhmm(minutes(n.fin))}"></label>
     ${note ? `<p class="note">${note}</p>` : ''}${origine ? `<p class="note">${esc(origine)}</p>` : ''}`;

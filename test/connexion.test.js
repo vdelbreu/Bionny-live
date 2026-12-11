@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ouvrir, synchroniser, fermer, mode, demarrerDirect, arreterDirect, journal, lireReveils, ecrireReveils, mettreALHeure, vibrer, DELAIS_DIRECT, verifierMesuresAuto } from '../js/connexion.js';
 import { UART, UART_ECRITURE, UART_NOTIF, V2, V2_ECRITURE, V2_NOTIF, paquetGros } from '../js/bracelet.js';
-import { nuits, fusionner, vide } from '../js/sante.js';
+import { fusionner, vide } from '../js/sante.js';
+import { nuits } from '../js/sommeil.js';
 
 const p16 = (...o) => { const p = new Uint8Array(16); p.set(o); return p; };
 const bcd = n => ((n / 10 | 0) << 4) | (n % 10);
@@ -106,11 +107,12 @@ test('connexion au protocole du Bionny, batterie, puis synchronisation complète
   assert.equal(imp.sommeil.length, 3);
   assert.deepEqual(imp.sommeil.map(x => x.k), ['core', 'deep', 'rem']);
 
-  // les données passent ensuite par la même chaîne que le raccourci Santé
+  // les données passent ensuite par la même chaîne que le raccourci Santé ; les nuits viennent du pouls (sommeil.js) :
+  // le faux bracelet relève 50 à 62 bpm de minuit à 1 h, donc au plus 1 h de sommeil par nuit
   const d = fusionner(vide(), imp, Date.now());
+  assert.equal(d.sommeil.length, 3);
   const ns = nuits(d);
-  assert.equal(ns.length, 1);
-  assert.equal(ns[0].tst, (200 + 120 + 120) * 60e3);
+  assert.ok(ns.length >= 1 && ns.every(n => n.tst > 0 && n.tst <= 60 * 60e3), ns.map(n => n.tst).join(' '));
   fermer();
 });
 

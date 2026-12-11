@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { journees, repere, comparerSemaines, records, pointsAttention, joursPasses, decalerJour, fiabilite } from '../js/stats.js';
-import { vide, nuits, cleJour, MIN, H } from '../js/sante.js';
+import { vide, cleJour, MIN, H } from '../js/sante.js';
+import { nuits } from '../js/sommeil.js';
 
 const jour = (j, h = 0, m = 0) => new Date(2026, 9, j, h, m).getTime();
 
@@ -65,7 +66,7 @@ test('comparerSemaines et records', () => {
 });
 
 test('pointsAttention : FC de repos au-dessus de la normale deux nuits de suite', () => {
-  const D = donnees(14, { rhr: j => (j >= 13 ? 62 : 50 + (j % 2)) });
+  const D = donnees(14, { rhr: j => (j >= 13 ? 60 : 50 + (j % 2)) });   // 60 à 64 : plus haut, mais sous ton pouls d'éveil
   const J = journees(D, nuits(D), 194);
   const p = pointsAttention(J, jour(14, 12), 480);
   assert.equal(p.length, 1);

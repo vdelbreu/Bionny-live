@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { planSommeil, effort, conseilJour, detecter, repondre, heure, SUGGESTIONS, phraseCoeur } from '../js/coach.js';
-import { vide, nuits, cleJour, MIN, H } from '../js/sante.js';
+import { vide, cleJour, MIN, H } from '../js/sante.js';
+import { nuits } from '../js/sommeil.js';
 import { journees, fiabilite } from '../js/stats.js';
 
 const jour = (j, h = 0, m = 0) => new Date(2026, 9, j, h, m).getTime();
