@@ -97,3 +97,10 @@ test('joursPasses et decalerJour', () => {
   assert.deepEqual(joursPasses(3, jour(2, 12)), ['2026-09-30', '2026-10-01', '2026-10-02']);
   assert.equal(decalerJour('2026-10-01', -1), '2026-09-30');
 });
+
+test('journees : une sieste acceptée compte dans le sommeil du jour, nuit + sieste', () => {
+  const D = donnees(3);
+  D.siestes = [{ debut: jour(14, 14), fin: jour(14, 14, 40), source: 'confirmee' }];
+  const j = journees(D, nuits(D), 194).get(cleJour(jour(14)));
+  assert.deepEqual([j.sieste, j.sommeil], [40 * MIN, 8 * H + 40 * MIN]);
+});

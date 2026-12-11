@@ -45,30 +45,36 @@ function suites(fc, seuil) {
   return out;
 }
 
-// Ta nuit du jour cle, de 22 h la veille à midi :
-// - elle part de ton plus long sommeil (20 min au moins) ;
-// - un éveil entre deux sommeils en fait partie s'il dure 30 min au plus, ou 90 min au plus quand tu te rendors ensuite
-//   au moins deux fois plus longtemps (et 1 h) ; un trou de pouls de plus de 30 min la coupe (bracelet retiré) ;
-// - à la fin, un bout de sommeil de moins de 30 min avant le dernier éveil n'en fait pas partie : tu étais levé ;
-// - 1 h de sommeil au moins (tu peux ne porter le bracelet qu'une partie de la nuit).
+// Épisodes de sommeil, mêmes critères pour une nuit et pour une sieste :
+// - des blocs de 20 min au moins sous ton pouls d'éveil ;
+// - un éveil entre deux blocs en fait partie s'il dure 30 min au plus, ou 90 min au plus quand tu te rendors ensuite
+//   au moins deux fois plus longtemps (et 1 h) ; un trou de pouls de plus de 30 min coupe (bracelet retiré) ;
+// - à la fin, un bout de sommeil de moins de 30 min avant le dernier éveil n'en fait pas partie : tu étais levé.
+// Renvoie des listes de blocs { s, e }, dans l'ordre ; seuls comptent les blocs commencés avant debutAvant.
+function episodes(releves, seuil, debutAvant = Infinity) {
+  const tout = suites(releves, seuil);
+  const sommeils = tout.filter(x => x.dort && duree(x) >= BLOC && x.s < debutAvant);
+  // porté sans interruption de x à y : aucun trou de plus de 30 min entre deux suites
+  const contigus = (x, y) => { const i = tout.indexOf(x); return tout.slice(i, tout.indexOf(y)).every((z, m) => tout[i + m + 1].s - z.dernier <= TROU); };
+  const out = [];
+  for (const x of sommeils) {
+    const e = out.at(-1), p = e?.at(-1), trou = p ? x.s - p.e : Infinity;
+    if (p && contigus(p, x) && (trou <= 30 * MIN || (trou <= 90 * MIN && duree(x) >= Math.max(H, 2 * trou)))) e.push(x);
+    else out.push([x]);
+  }
+  for (const e of out) while (e.length > 1 && duree(e.at(-1)) < 30 * MIN) e.pop();
+  return out;
+}
+const dormi = e => e.reduce((t, x) => t + duree(x), 0);
+
+// Ta nuit du jour cle, de 22 h la veille à midi : l'épisode où tu dors le plus, 1 h de sommeil au moins (tu peux ne
+// porter le bracelet qu'une partie de la nuit).
 // Renvoie { debut, fin, dort, eveil, porte } (porte : de ton premier à ton dernier relevé de la nuit), ou null.
 export function nuitAuPouls(fc, cle, seuil = SEUIL_EVEIL) {
   const j = debutJour(cle), a = j - (24 - DEBUT_NUIT) * H, b = j + FIN_NUIT * H;
   const releves = entre(fc, a, b + 6 * H);
   if (!releves.length) return null;
-  const tout = suites(releves, seuil);
-  const sommeils = tout.filter(x => x.dort && duree(x) >= BLOC && x.s < b);
-  // porté sans interruption de x à y : aucun trou de plus de 30 min entre deux suites
-  const contigus = (x, y) => { const i = tout.indexOf(x); return tout.slice(i, tout.indexOf(y)).every((z, m) => tout[i + m + 1].s - z.dernier <= TROU); };
-  const episodes = [];
-  for (const x of sommeils) {
-    const e = episodes.at(-1), p = e?.at(-1), trou = p ? x.s - p.e : Infinity;
-    if (p && contigus(p, x) && (trou <= 30 * MIN || (trou <= 90 * MIN && duree(x) >= Math.max(H, 2 * trou)))) e.push(x);
-    else episodes.push([x]);
-  }
-  for (const e of episodes) while (e.length > 1 && duree(e.at(-1)) < 30 * MIN) e.pop();
-  const dormi = e => e.reduce((t, x) => t + duree(x), 0);
-  const nuit = episodes.filter(e => e[0].s < b && e.at(-1).e > a).sort((x, y) => dormi(y) - dormi(x))[0];
+  const nuit = episodes(releves, seuil, b).filter(e => e.at(-1).e > a).sort((x, y) => dormi(y) - dormi(x))[0];
   if (!nuit || dormi(nuit) < H) return null;
   const dort = nuit.map(x => ({ s: Math.max(x.s, a), e: x.e })), porte = entre(fc, a, Math.max(b, dort.at(-1).e));
   return { debut: dort[0].s, fin: dort.at(-1).e, dort, eveil: dort.slice(1).map((x, k) => ({ s: dort[k].e, e: x.s })),
@@ -125,19 +131,21 @@ export function siestesFaites(d, ns = []) {
   return (d.siestes || []).filter(x => !chevauche(ns, x.debut, x.fin)).map(x => ({ ...x })).sort((a, b) => a.debut - b.debut);
 }
 
-// Siestes probables, à confirmer, jamais comptées seules : hors de tes nuits, de 6 h à 21 h, au moins 30 min sous ton
-// pouls d'éveil, presque sans marcher (150 pas par heure au plus ; une heure absente = aucun pas).
+// Siestes probables, à confirmer, jamais comptées seules : mêmes critères qu'une nuit (blocs de 20 min sous ton pouls
+// d'éveil, éveils courts compris), hors de tes nuits (à 30 min près), de 6 h à 22 h, 20 min de sommeil au moins (une
+// sieste conseillée dure 20 à 30 min, Sleep Foundation), presque sans marcher (150 pas par heure au plus ; une heure
+// absente = aucun pas). Rester assis au calme peut y ressembler : d'où la confirmation.
 export function siestesProbables(d, ns, maintenant, jours = 2, seuil = SEUIL_EVEIL) {
   const faites = siestesFaites(d, ns), refusees = d.nonSiestes || [];
   const pasH = new Map();
   for (const x of d.activite || []) { const h = Math.floor(x.t / H); pasH.set(h, (pasH.get(h) || 0) + x.v); }
   const horsNuit = t => !ns.some(n => t >= n.debut - 30 * MIN && t <= n.fin + 30 * MIN);
-  const jour = t => { const h = new Date(t).getHours(); return h >= 6 && h < 21; };
+  const jour = t => { const h = new Date(t).getHours(); return h >= 6 && h < DEBUT_NUIT; };
   const fc = trie(d.fc).filter(x => x.t > maintenant - jours * JOUR && x.t <= maintenant && jour(x.t) && horsNuit(x.t));
-  return suites(fc, seuil).filter(x => x.dort && duree(x) >= 30 * MIN).flatMap(({ s: debut, e: fin }) => {
-    const heures = [];
+  return episodes(fc, seuil).filter(e => dormi(e) >= BLOC).flatMap(e => {
+    const debut = e[0].s, fin = e.at(-1).e, heures = [];
     for (let h = Math.floor(debut / H); h <= Math.floor((fin - 1) / H); h++) heures.push(pasH.get(h) ?? 0);
     if (moyenne(heures) > 150 || chevauche(faites, debut, fin) || refusees.some(t => Math.abs(t - debut) < 20 * MIN)) return [];
-    return [{ debut, fin, moy: Math.round(moyenne(entre(fc, debut, fin).map(x => x.v))) }];
+    return [{ debut, fin, dort: dormi(e), moy: Math.round(moyenne(entre(fc, debut, fin).map(x => x.v))) }];
   });
 }

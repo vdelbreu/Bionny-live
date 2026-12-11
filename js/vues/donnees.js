@@ -97,7 +97,7 @@ const DETAILS = {
     if (!n) return rien(!c.D.exemple && nuitNonPortee(c.D, cle, c.maintenant)
       ? "Bracelet pas porté cette nuit-là : sans pouls, pas de nuit. Rien n'est deviné."
       : 'Pas de nuit enregistrée pour ce jour.');
-    const obj = c.R.objectif * MIN;
+    const obj = c.R.objectif * MIN, sieste = c.J.get(cle)?.sieste ?? 0;
     const fc = c.D.fc.filter(x => x.t >= n.debutLit && x.t <= n.finLit);
     const pendant = [
       n.fcNuit && ['FC de repos', `${n.fcNuit.repos}<small>bpm</small>`, faceNormale(n.fcNuit.repos, repere(c.J, cle, x => x.rhr)) || 'cette nuit'],
@@ -107,6 +107,7 @@ const DETAILS = {
     return panneau(`
       <div><div class="hero-fig">${duree(n.tst)}<small>de sommeil</small></div>
       <p class="sous">Endormi à ${hm(n.debut)}, réveillé à ${hm(n.fin)} · ${n.tst >= obj ? 'objectif atteint' : `${duree(obj - n.tst)} sous ton objectif`}</p>
+      ${sieste ? `<p class="sous">+ ${duree(sieste)} de sieste : ${duree(n.tst + sieste)} de sommeil sur 24 h.</p>` : ''}
       ${origineNuit(n) ? `<p class="note">${esc(origineNuit(n))}</p>` : ''}</div>
       ${tuiles([
         n.aDesStades && ['Profond', duree(n.stades.deep), pct(n.stades.deep / n.tst) + ' du sommeil'],

@@ -36,15 +36,23 @@ export function matinSuivant(maintenant) {
   return { jour: d.getDay(), nom: JOURS[d.getDay()], demain };
 }
 const RATTRAPAGE_MAX = 60;
+const NUIT_MIN = 7 * 60 * MIN;    // 7 h : minimum conseillé par nuit de 18 à 25 ans (NSF)
 const vers18h = m => ((m - 18 * 60) % 1440 + 1440) % 1440;   // minutes depuis 18 h : le soir et la nuit restent dans l'ordre
 export function planSommeil(c) {
   const obj = c.R.objectif * MIN, nuits = nuits7(c);
   const moy = nuits.length ? moyenne(nuits.map(n => n.tst)) : null;
-  // les siestes de la semaine réduisent la dette : le corps compte tout le sommeil des 24 h
-  const siestes = siestesFaites(c.D || {}, c.ns).filter(x => x.fin > c.maintenant - 7 * JOUR && x.fin <= c.maintenant).reduce((a, x) => a + x.fin - x.debut, 0);
-  const dette = Math.max(0, nuits.reduce((a, n) => a + obj - n.tst, 0) - siestes);
+  // Siestes acceptées : à sommeil total égal sur 24 h, nuit + sieste vaut la nuit seule (Lo et al., Sleep 2020). Celles
+  // d'avant ton dernier réveil réduisent ta dette ; celles d'aujourd'hui, depuis ton réveil, réduisent ce qu'il te faut
+  // cette nuit, sans descendre sous 7 h (minimum conseillé par nuit de 18 à 25 ans, NSF) ni sous ton objectif s'il est
+  // plus bas.
+  const reveil = nuits.at(-1)?.fin ?? c.maintenant - JOUR;
+  const faites = siestesFaites(c.D || {}, c.ns).filter(x => x.fin > c.maintenant - 7 * JOUR && x.fin <= c.maintenant);
+  const somme = l => l.reduce((a, x) => a + x.fin - x.debut, 0);
+  const siestesAvant = somme(faites.filter(x => x.fin <= reveil)), siesteJour = somme(faites.filter(x => x.debut >= reveil));
+  const siestes = siestesAvant + siesteJour, derniereSieste = faites.filter(x => x.debut >= reveil).at(-1)?.fin ?? null;
+  const dette = Math.max(0, nuits.reduce((a, n) => a + obj - n.tst, 0) - siestesAvant);
   const rattrapage = Math.min(RATTRAPAGE_MAX, Math.round(dette / MIN / 4 / 5) * 5) * MIN;
-  const besoin = obj + rattrapage;
+  const besoin = Math.max(Math.min(obj, NUIT_MIN), obj + rattrapage - siesteJour);
   const eveil = nuits.length ? Math.min(45, Math.max(0, Math.round(mediane(nuits.map(n => (n.fin - n.debut - n.tst) / MIN))))) : 0;
   const matin = matinSuivant(c.maintenant);
   const levers = nuits.map(n => minutesDuJour(n.fin));
@@ -53,7 +61,7 @@ export function planSommeil(c) {
   const horloge = (c.R.horloge?.t || []).find(t => t > c.maintenant && t - c.maintenant < JOUR && new Date(t).getDay() === matin.jour);
   const regle = horloge ? `${String(new Date(horloge).getHours()).padStart(2, '0')}:${String(new Date(horloge).getMinutes()).padStart(2, '0')}` : c.R.leverJours?.[matin.jour] ?? c.R.reveil ?? null;
   const lever = regle ? minutesHHMM(regle) : habituel;
-  const base = { besoin, dette, rattrapage, moyenne: moy, siestes, eveil, lever, habituel, matin, nuits: nuits.length, source: horloge ? 'horloge' : regle ? 'reglage' : 'habitude' };
+  const base = { besoin, dette, rattrapage, moyenne: moy, siestes, siesteJour, siesteTardive: false, eveil, lever, habituel, matin, nuits: nuits.length, source: horloge ? 'horloge' : regle ? 'reglage' : 'habitude' };
   if (lever == null) return { ...base, coucher: null, avance: 0, tard: false, possible: null };
   const coucher = Math.round((lever - besoin / MIN - eveil - LATENCE) / 5) * 5;
   // avance sur ton endormissement habituel : au-delà d'1 h, le corps n'a pas encore sommeil, il faut l'y aider
@@ -63,7 +71,9 @@ export function planSommeil(c) {
   const now = vers18h(minutesDuJour(c.maintenant)), lever18 = vers18h(lever);
   const tard = now > vers18h(coucher) && now < lever18;
   const possible = tard ? Math.max(0, lever18 - now - LATENCE - eveil) * MIN : null;
-  return { ...base, coucher, avance, tard, possible };
+  // sieste finie moins de 8 h avant ton coucher : elle peut gêner ton endormissement (Sleep Foundation)
+  const siesteTardive = derniereSieste != null && vers18h(coucher) - vers18h(minutesDuJour(derniereSieste)) < 8 * 60;
+  return { ...base, coucher, avance, tard, possible, siesteTardive };
 }
 
 /* ---------- Effort : minutes au sens de l'OMS ---------- */
@@ -202,9 +212,15 @@ const derniereNuit = c => { const n = c.ns.filter(x => x.tst).at(-1); return n &
 const NIVEAU = { ok: 'bonne', moyen: 'moyenne', bas: 'faible' };
 const phraseCoucher = p => p.tard ? `**au lit maintenant** (encore ${duree(p.possible)} de sommeil possible)` : `**au lit vers ${heure(p.coucher)}**`;
 // Plus ou moins que ton objectif, et pourquoi : moyenne et dette de tes dernières nuits
-export const phraseBesoin = (p, objectif) => p.moyenne == null ? `Vise **${duree(p.besoin)}** de sommeil, ton objectif.`
-  : p.rattrapage ? `Vise **${duree(p.besoin)}**, plus que tes ${duree(objectif)} : tes ${p.nuits} dernières nuits font ${duree(p.moyenne)} en moyenne${p.siestes ? ` (+ ${duree(p.siestes)} de siestes)` : ''}, il te manque ${duree(p.dette)}.`
-  : `**${duree(p.besoin)}** suffisent : tes ${p.nuits} dernières nuits font ${duree(p.moyenne)} en moyenne${p.siestes ? ` (+ ${duree(p.siestes)} de siestes)` : ''}, tu es à jour.`;
+const phraseSieste = p => (p.siesteJour ? ` Ta sieste d'aujourd'hui (${duree(p.siesteJour)}) compte : il te faut d'autant moins cette nuit, 7 h au moins.` : '')
+  + (p.siesteTardive ? " Elle a fini moins de 8 h avant ton coucher : tu mettras peut-être plus de temps à t'endormir." : '');
+export const phraseBesoin = (p, objectif) => phraseBesoinNuit(p, objectif) + phraseSieste(p);
+const phraseBesoinNuit = (p, objectif) => {
+  const semaine = p.moyenne == null ? '' : ` : tes ${p.nuits} dernières nuits font ${duree(p.moyenne)} en moyenne${p.siestes ? ` (+ ${duree(p.siestes)} de siestes)` : ''}`;
+  if (p.besoin > objectif) return `Vise **${duree(p.besoin)}**, plus que tes ${duree(objectif)}${semaine}, il te manque ${duree(p.dette)}.`;
+  if (p.besoin < objectif) return `Vise **${duree(p.besoin)}**, moins que tes ${duree(objectif)} grâce à ta sieste${semaine}.`;
+  return p.moyenne == null ? `Vise **${duree(p.besoin)}** de sommeil, ton objectif.` : `**${duree(p.besoin)}** suffisent${semaine}, tu es à jour.`;
+};
 export const phraseAvance = p => p.avance >= 60 && !p.tard
   ? "C'est bien plus tôt que d'habitude : coupe les écrans et tamise la lumière 1 h avant, ça aide à s'endormir." : '';
 const signeBpm = d => Math.abs(d) < 1 ? 'stable' : `${d > 0 ? '+' : ''}${Math.round(d)} bpm sur une semaine`;

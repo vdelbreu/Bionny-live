@@ -150,3 +150,23 @@ test("planSommeil : le réveil de l'Horloge du matin visé passe avant l'heure d
   c.R.horloge = { t: [jour(16, 7, 10)] };          // vendredi : pas le matin visé
   assert.deepEqual([planSommeil(c).source, planSommeil(c).lever], ['reglage', 9 * 60 + 30]);
 });
+
+test('sieste acceptée aujourd\'hui : il te faut d\'autant moins cette nuit, 7 h au moins ; finie tard, tu es prévenu', () => {
+  const c = contexte({ heures: 8 });                // à jour : besoin 8 h
+  c.maintenant = jour(14, 16);
+  assert.equal(planSommeil(c).besoin, 8 * H);
+  c.D.siestes = [{ debut: jour(14, 13), fin: jour(14, 14), source: 'confirmee' }];
+  let p = planSommeil(c);
+  assert.deepEqual([p.besoin, p.siesteJour], [7 * H, H]);
+  assert.equal(p.siesteTardive, true);              // finie à 14 h, moins de 8 h avant le coucher conseillé
+  c.D.siestes = [{ debut: jour(14, 12), fin: jour(14, 14), source: 'confirmee' }];
+  assert.equal(planSommeil(c).besoin, 7 * H);       // 2 h de sieste : jamais sous 7 h
+});
+
+test('sieste d\'avant ton dernier réveil : elle réduit ta dette, donc ton rattrapage', () => {
+  const c = contexte({ heures: 7.5 });              // 7 nuits à 30 min sous l'objectif
+  assert.equal(planSommeil(c).rattrapage, 55 * MIN);
+  c.D.siestes = [{ debut: jour(13, 14), fin: jour(13, 15), source: 'confirmee' }];
+  const p = planSommeil(c);
+  assert.deepEqual([p.dette, p.rattrapage, p.siesteJour], [2.5 * H, 40 * MIN, 0]);
+});

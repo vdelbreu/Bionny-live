@@ -27,7 +27,7 @@ const nuitAvant = await texte('#ficheCorps .tuiles strong');
 ok('fiche : sieste proposée', /Sieste de/.test(await texte('.sieste-proposee') || ''), await texte('.sieste-proposee span'));
 await p.photo('sommeil-fiche');
 await clic('[data-action="sieste-oui"]'); await attendre(300);
-ok('confirmée : plus proposée, listée', !(await js(`!!document.querySelector('.sieste-proposee')`)) && /Sieste/.test(await texte('#ficheCorps .liste') || ''));
+ok('confirmée : plus proposée, listée', !(await js(`!!document.querySelector('.sieste-proposee')`)) && /Sieste/.test(await texte('#ficheCorps .liste.siestes') || ''));
 ok('tuile : sieste comptée', /de sieste/.test(await texte('[data-fiche="sommeil"] .tuile-sous')), await texte('[data-fiche="sommeil"] .tuile-sous'));
 
 await p.saisir('#reveilNuit', '07:30'); await attendre(300);
@@ -41,11 +41,11 @@ await clic('#formSieste [data-duree="20"]');
 // fin 10 min avant celle de la sieste confirmée : les deux se chevauchent, la déclarée doit remplacer l'autre
 await js(`(() => { const s = JSON.parse(localStorage.getItem('bionny-sante')).siestes[0], d = new Date(s.fin - 10 * 60e3), i = document.querySelector('#siesteFin'); i.value = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); })()`);
 await clic('[data-action="sieste-ok"]'); await attendre(300);
-const n = await js(`document.querySelectorAll('#ficheCorps .liste li').length`);
-ok('sieste déclarée par-dessus : remplace la confirmée', n === 1 && /20\smin/.test(await texte('#ficheCorps .liste')) && /remplace/.test(await texte('#toast')),
+const n = await js(`document.querySelectorAll('#ficheCorps .liste.siestes li').length`);
+ok('sieste déclarée par-dessus : remplace la confirmée', n === 1 && /20\smin/.test(await texte('#ficheCorps .liste.siestes')) && /remplace/.test(await texte('#toast')),
   `${n} sieste(s) | ${await texte('#toast')}`);
 await p.photo('sommeil-siestes');
 await clic('[data-supprimer-sieste]'); await attendre(300);
-ok('sieste supprimée', (await js(`document.querySelectorAll('#ficheCorps .liste li').length`)) === 0);
+ok('sieste supprimée', (await js(`document.querySelectorAll('#ficheCorps .liste.siestes li').length`)) === 0);
 ok('heure de coucher toujours calculée', !!(await texte('[data-fiche="coucher"] .tuile-sous')));
 p.fin();

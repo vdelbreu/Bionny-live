@@ -1,5 +1,5 @@
 // Réseau d'abord (toujours la dernière version), cache en secours pour ouvrir l'app hors connexion.
-const CACHE = 'viawrist-v22';
+const CACHE = 'viawrist-v23';
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(

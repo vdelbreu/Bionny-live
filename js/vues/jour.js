@@ -20,6 +20,17 @@ const coeurNuit = c => {
   const n = derniereNuit(c), auj = cleJour(c.maintenant);
   return { v: n?.fcNuit?.repos ?? null, r: repere(c.J, n ? auj : decalerJour(auj, 1), j => j.rhr), spo2: n?.spo2Nuit ?? null };
 };
+// Tes 7 dernières nuits, d'après ton pouls, avec les siestes acceptées du même jour ; un jour sans bracelet est dit
+function dernieresNuits(c) {
+  const lignes = [];
+  for (let k = 0; k < 7; k++) {
+    const cle = decalerJour(cleJour(c.maintenant), -k), n = c.ns.find(x => x.cle === cle && x.tst), j = c.J.get(cle);
+    const jour = new Date(debutJour(cle)).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric' });
+    if (n) lignes.push(`<li><a href="#donnees/sommeil/${cle}"><span>${jour} · ${heure(minutes(n.debut))} → ${heure(minutes(n.fin))}${j?.sieste ? ` · + ${duree(j.sieste)} de sieste` : ''}</span><b>${duree(n.tst + (j?.sieste ?? 0))}</b></a></li>`);
+    else if (!c.D.exemple && nuitNonPortee(c.D, cle, c.maintenant)) lignes.push(`<li><span>${jour} · bracelet pas porté</span><b>–</b></li>`);
+  }
+  return lignes.length ? `<h3 class="sous-titre">Tes dernières nuits</h3><ul class="liste nuits">${lignes.join('')}</ul>` : '';
+}
 const voirDetail = onglet => `<button class="lien-detail" data-aller="donnees" data-onglet="${onglet}">Voir le détail ›</button>`;
 
 let ficheOuverte = null, contexte = null;
@@ -149,7 +160,8 @@ const FICHES = {
       ${n ? reveilNuit(n) : ''}
       ${aConfirmer(c).map(p => `<div class="sieste-proposee"><span>Sieste de <b>${heure(minutes(p.debut))}</b> à <b>${heure(minutes(p.fin))}</b> ?</span>
         <span class="actions"><button class="petit primary" data-action="sieste-oui" data-debut="${p.debut}" data-fin="${p.fin}">Oui</button><button class="petit" data-action="sieste-non" data-debut="${p.debut}">Non</button></span></div>`).join('')}
-      ${recentes.length ? `<ul class="liste">${recentes.map(x => `<li><span>Sieste ${heure(minutes(x.debut))} → ${heure(minutes(x.fin))}</span><b>${duree(x.fin - x.debut)}</b>${x.source === 'bracelet' ? '' : `<button class="lien" data-supprimer-sieste="${x.debut}">Supprimer</button>`}</li>`).join('')}</ul>` : ''}
+      ${recentes.length ? `<ul class="liste siestes">${recentes.map(x => `<li><span>Sieste ${cleJour(x.debut) === cleJour(c.maintenant) ? '' : 'd\'hier, '}${heure(minutes(x.debut))} → ${heure(minutes(x.fin))}</span><b>${duree(x.fin - x.debut)}</b><button class="lien" data-supprimer-sieste="${x.debut}">Supprimer</button></li>`).join('')}</ul>` : ''}
+      ${dernieresNuits(c)}
       <details class="form-sieste" id="formSieste"><summary>J'ai fait une sieste</summary>
         <div class="segment">${[[20, '20 min'], [30, '30 min'], [45, '45 min'], [60, '1 h'], [90, '1 h 30']].map(([m, l], i) => `<button class="petit" data-duree="${m}" aria-pressed="${i === 1}">${l}</button>`).join('')}</div>
         <label class="lever">Réveillé de la sieste à <input type="time" id="siesteFin" value="${hhmm(minutes(c.maintenant))}"></label>
@@ -243,7 +255,7 @@ export function brancherFiches() {
     const t = e.target.closest('[data-fiche]');
     if (t) return ouvrirFiche(t.dataset.fiche);
     // fond assombri, croix, ou lien vers Données : on referme
-    if (e.target === d || e.target.closest('[data-fermer]') || (d.open && e.target.closest('#fiche [data-aller]'))) fermerFiche();
+    if (e.target === d || e.target.closest('[data-fermer]') || (d.open && e.target.closest('#fiche [data-aller], #fiche a[href^="#"]'))) fermerFiche();
   });
   d.addEventListener('close', () => { ficheOuverte = null; });
 }

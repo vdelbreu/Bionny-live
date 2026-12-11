@@ -1,6 +1,7 @@
 // Agrégats par jour et repères personnels, calculés uniquement à partir des mesures stockées (sante.js).
 // Aucune valeur inventée : sans mesure, le champ vaut null. Pur, testé dans test/stats.test.js.
 import { cleJour, debutJour, moyenne, ecartType, MIN, JOUR } from './sante.js';
+import { siestesFaites } from './sommeil.js';
 import { trimp } from './coeur.js';
 
 export function joursPasses(n, maintenant) {
@@ -25,11 +26,14 @@ function grouper(serie = []) {
 const mediane = v => { if (!v.length) return null; const s = [...v].sort((a, b) => a - b); return s[s.length >> 1]; };
 const arrondi = (v, d = 0) => v == null ? null : Math.round(v * 10 ** d) / 10 ** d;
 
-// Une entrée par jour : nuit qui se termine ce jour-là, cœur, activité, variabilité, oxygène, stress
+// Une entrée par jour : nuit qui se termine ce jour-là, siestes acceptées ce jour-là, cœur, activité, variabilité,
+// oxygène, stress. sommeil = nuit + siestes : à total égal sur 24 h, nuit + sieste vaut la nuit seule (Lo et al., Sleep 2020).
 export function journees(D, listeNuits, fcmax) {
   const idx = { fc: grouper(D.fc), vfc: grouper(D.vfc), spo2: grouper(D.spo2), stress: grouper(D.stress), activite: grouper(D.activite) };
   const nuitParJour = new Map(listeNuits.filter(n => n.tst).map(n => [n.cle, n]));
-  const cles = new Set([...nuitParJour.keys(), ...Object.keys(D.pas || {}), ...Object.values(idx).flatMap(m => [...m.keys()])]);
+  const siesteParJour = new Map();
+  for (const x of siestesFaites(D, listeNuits)) siesteParJour.set(cleJour(x.fin), (siesteParJour.get(cleJour(x.fin)) || 0) + x.fin - x.debut);
+  const cles = new Set([...nuitParJour.keys(), ...siesteParJour.keys(), ...Object.keys(D.pas || {}), ...Object.values(idx).flatMap(m => [...m.keys()])]);
   const out = new Map();
   for (const cle of [...cles].sort()) {
     const n = nuitParJour.get(cle) ?? null;
@@ -48,7 +52,8 @@ export function journees(D, listeNuits, fcmax) {
     const spo2 = (idx.spo2.get(cle) ?? []).map(x => x.v);
     out.set(cle, {
       cle, nuit: n,
-      sommeil: n?.tst ?? null,
+      sieste: siesteParJour.get(cle) ?? null,
+      sommeil: n || siesteParJour.has(cle) ? (n?.tst ?? 0) + (siesteParJour.get(cle) ?? 0) : null,
       rhr: n?.fcNuit?.repos ?? null,
       vfcNuit: n?.vfcNuit ?? null,
       spo2Nuit: n?.spo2Nuit?.moy ?? null,

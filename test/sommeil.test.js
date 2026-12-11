@@ -99,3 +99,12 @@ test('siestes : déclarée ou confirmée, sauf si elle chevauche une nuit ; prop
   d.activite = [{ t: le(11, 14), v: 900, dist: 0, cal: 0 }];
   assert.deepEqual(siestesProbables(d, ns, le(11, 20)), []);                 // tu marchais
 });
+
+test("sieste l'après-midi, mêmes critères qu'une nuit : 20 min sous ton pouls d'éveil suffisent, un court éveil n'y coupe rien", () => {
+  const nuit = [releves(le(10, 23), le(11, 7), DORT), releves(le(11, 7), le(11, 13), EVEIL)];
+  const courte = donnees([...nuit, releves(le(11, 13), le(11, 13, 25), DORT), releves(le(11, 13, 25), le(11, 16), EVEIL)]);
+  assert.deepEqual(siestesProbables(courte, nuits(courte), le(11, 20)).map(p => [hm(p.debut), hm(p.fin)]), [['13:00', '13:25']]);
+  const coupee = donnees([...nuit, releves(le(11, 13), le(11, 13, 30), DORT), releves(le(11, 13, 30), le(11, 13, 40), EVEIL),
+    releves(le(11, 13, 40), le(11, 14, 20), DORT), releves(le(11, 14, 20), le(11, 16), EVEIL)]);
+  assert.deepEqual(siestesProbables(coupee, nuits(coupee), le(11, 20)).map(p => [hm(p.debut), hm(p.fin), p.dort]), [['13:00', '14:20', 70 * MIN]]);
+});
