@@ -94,8 +94,9 @@ const dansJour = (serie, cle, avant = 0) => { const d0 = debutJour(cle); return 
 const DETAILS = {
   sommeil(c, cle) {
     const n = c.J.get(cle)?.nuit;
-    if (!n) return rien(!c.D.exemple && nuitNonPortee(c.D, cle, c.maintenant)
-      ? "Bracelet pas porté cette nuit-là : sans pouls, pas de nuit. Rien n'est deviné."
+    const sans = !n && !c.D.exemple && nuitNonPortee(c.D, cle, c.maintenant);
+    if (!n) return rien(sans === 'sans pouls' ? "Le bracelet était au poignet mais n'a pas enregistré ton pouls cette nuit-là : sans pouls, pas de nuit. Rien n'est deviné."
+      : sans ? "Bracelet pas porté cette nuit-là : sans pouls, pas de nuit. Rien n'est deviné."
       : 'Pas de nuit enregistrée pour ce jour.');
     const obj = c.R.objectif * MIN, sieste = c.J.get(cle)?.sieste ?? 0;
     const fc = c.D.fc.filter(x => x.t >= n.debutLit && x.t <= n.finLit);

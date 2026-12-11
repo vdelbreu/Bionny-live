@@ -197,15 +197,30 @@ async function brancher(avecHistorique, delai = DELAI_CONNEXION) {
     if (avecHistorique && O.synchroUtile()) await synchroniserHistorique();
     // heure et réveils du bracelet : un échec ici ne doit jamais couper la connexion
     try { await O.apresConnexion(); } catch (e) { B.info(`après connexion : ${e.message}`); }
-    B.demarrerDirect();
   }
-  carte(S.bpm == null ? 'mesure' : 'direct', S.bpm == null ? 'Mesure du pouls en cours…' : null);
-  garderEcran();
+  carteConnecte();
 }
-// L'écran qui se verrouille met l'app en pause (iOS) : on le garde allumé pendant le direct, si le navigateur le permet
+// Connecté : le pouls en direct ne tourne que pendant un exercice de Détente. Laissé allumé (ancienne version : dès la
+// connexion, écran gardé allumé), il empêchait le bracelet d'enregistrer le pouls de la nuit.
+function carteConnecte() {
+  if (S.coh.on && S.source === 'ble' && B.connecte()) {
+    B.demarrerDirect(); garderEcran();
+    carte(S.bpm == null ? 'mesure' : 'direct', S.bpm == null ? 'Mesure du pouls en cours…' : null);
+  } else {
+    B.arreterDirect(); relacherEcran(); remiseAZero();
+    carte('connecte', 'Bracelet connecté');
+  }
+}
+// L'écran qui se verrouille met l'app en pause (iOS) : pendant un exercice, on le garde allumé si le navigateur le permet
 async function garderEcran() {
+  if (S.wake) return;
   if (!navigator.wakeLock) { if (!S.infoEcran) { S.infoEcran = true; B.info("écran : ce navigateur ne sait pas le garder allumé"); } return; }
   try { S.wake = await navigator.wakeLock.request('screen'); B.info('écran maintenu allumé'); } catch (e) { B.info(`écran : ${e.message}`); }
+}
+function relacherEcran() {
+  if (!S.wake) return;
+  S.wake.release().catch(() => {});
+  S.wake = null;
 }
 async function deconnexion() {
   if (S.source !== 'ble') return;
@@ -239,7 +254,7 @@ async function synchroniserHistorique() {
     synchroEnCours = false;
     if (B.connecte()) {
       puce('Connecté · ' + (S.appareil?.name || 'Bionny'), 'live');
-      carte(S.bpm == null ? 'mesure' : 'direct', S.bpm == null ? 'Mesure du pouls en cours…' : null);
+      carteConnecte();
     }
   }
 }
@@ -372,10 +387,12 @@ function basculerCoh() {
     S.coh.debut = performance.now(); S.coh.cycles = {}; S.coh.pouls = [];
     $('#exoResultat').textContent = '';
     if (!S.source) $('#rsa').innerHTML = '–<small>bpm</small>';
+    if (S.source === 'ble') carteConnecte();
     finExo = setTimeout(() => { if (S.coh.on) { basculerCoh(); O.toast(`${S.coh.minutes} min de ${exo.nom.toLowerCase()} : bien joué.`); } }, S.coh.minutes * 60000);
   } else {
     $('#orbText').textContent = 'Prêt';
     $('#exoPhase').textContent = 'Prêt';
+    if (S.source === 'ble') carteConnecte();
     // effet sur le pouls : la première minute face à la dernière
     const p = S.coh.pouls || [], t0 = p[0]?.t ?? 0, t1 = p.at(-1)?.t ?? 0;
     const moy = l => (l.length ? Math.round(l.reduce((a, x) => a + x.bpm, 0) / l.length) : null);
@@ -467,16 +484,15 @@ export function initLive(opts) {
   $('#exos').onclick = e => { const b = e.target.closest('[data-exo]'); if (b) choisirExo(b.dataset.exo, EXOS[b.dataset.exo].duree); };
   $('#exoDurees').onclick = e => { const b = e.target.closest('[data-duree-exo]'); if (b) choisirExo(S.coh.id, +b.dataset.dureeExo); };
   choisirExo('coherence', 5);
-  // La connexion reste ouverte tant que l'app l'est (le direct continue au retour) ; seule la fermeture de la page
-  // libère le bracelet. Au retour, l'écran est de nouveau maintenu allumé, ou on se reconnecte si ça a coupé.
-  // Le pouls en continu ne reste jamais allumé dans le bracelet quand on n'est pas sur l'app : il s'arrête dès qu'on
-  // la quitte (sinon le bracelet peut cesser ses mesures automatiques et son suivi du sommeil) et reprend au retour.
+  // La connexion reste ouverte tant que l'app l'est ; seule la fermeture de la page libère le bracelet. Le pouls en
+  // direct s'arrête dès qu'on quitte l'app et ne reprend au retour que si un exercice de Détente est en cours.
   document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState !== 'visible') {
-      if (S.source === 'ble' && B.connecte()) { B.arreterDirect(); B.info('pouls en continu arrêté : app quittée'); }
+      if (S.source === 'ble' && B.connecte()) B.arreterDirect();
+      S.wake = null;   // le navigateur relâche l'écran de lui-même
       return;
     }
-    if (S.source === 'ble' && B.connecte()) { B.demarrerDirect(); garderEcran(); }
+    if (S.source === 'ble' && B.connecte()) carteConnecte();
     else reconnexionAuto(!!S.appareilOk || S.libere);
   });
   reconnexionAuto();

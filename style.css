@@ -327,9 +327,9 @@ label.bouton{cursor:pointer}
 .direct-actions button{justify-content:center}
 #chart{height:110px}
 .direct:not([data-etat="direct"]):not([data-etat="demo"]) #chart{display:none}
-.direct:is([data-etat="absent"],[data-etat="deconnecte"],[data-etat="connexion"],[data-etat="synchro"]) .bpm{display:none}
+.direct:is([data-etat="absent"],[data-etat="deconnecte"],[data-etat="connexion"],[data-etat="synchro"],[data-etat="connecte"]) .bpm{display:none}
 .direct:is([data-etat="absent"],[data-etat="deconnecte"]) .heart{color:var(--muted)}
-.direct:is([data-etat="absent"],[data-etat="deconnecte"],[data-etat="connexion"],[data-etat="synchro"]) .direct-sous{font-size:15.5px;font-weight:600;color:var(--ink)}
+.direct:is([data-etat="absent"],[data-etat="deconnecte"],[data-etat="connexion"],[data-etat="synchro"],[data-etat="connecte"]) .direct-sous{font-size:15.5px;font-weight:600;color:var(--ink)}
 .direct[data-etat="mesure"] .heart{animation:attente 1.6s ease-in-out infinite}
 @keyframes attente{50%{opacity:.35}}
 

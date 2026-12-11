@@ -435,7 +435,9 @@ function rendreReglages() {
     + (avecPhases ? `, dont ${avecPhases} avec les phases du bracelet.` : '.') : "Sommeil : pas encore de nuit avec ton pouls.";
   const sansBracelet = Array.from({ length: 30 }, (_, k) => cleJour(Date.now() - k * JOUR))
     .filter(k => !c.ns.some(n => n.cle === k) && nuitNonPortee(D, k, Date.now()));
-  const sommeilMuet = sansBracelet.length ? `Sommeil : ${sansBracelet.length} nuit${sansBracelet.length > 1 ? 's' : ''} sur 30 jours sans le bracelet, rien n'y est deviné.` : null;
+  const sansPouls = sansBracelet.filter(k => nuitNonPortee(D, k, Date.now()) === 'sans pouls').length;
+  const sommeilMuet = sansBracelet.length ? `Sommeil : ${sansBracelet.length} nuit${sansBracelet.length > 1 ? 's' : ''} sur 30 jours sans pouls`
+    + (sansPouls ? `, dont ${sansPouls} avec le bracelet au poignet (oxygène mesuré) mais sans pouls enregistré` : '') + ", rien n'y est deviné." : null;
   $('#controles').innerHTML = [
     sommeil, sommeilMuet,
     controle('Variabilité', c.fiab.vfc, ' ms', 'attendu : plus haute la nuit, lien négatif', 'e'),

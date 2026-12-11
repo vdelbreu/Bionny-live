@@ -117,12 +117,15 @@ export function nuits(d, { seuil = SEUIL_EVEIL } = {}) {
   return out.sort((x, y) => x.fin - y.fin);
 }
 
-// Nuit où tu n'as pas porté le bracelet : moins de 30 min de pouls entre 22 h la veille et midi, alors que tu l'as porté
-// dans les 14 jours d'avant. Rien n'est deviné : la nuit n'existe pas, on le dit.
+// Nuit sans pouls : moins de 30 min de pouls entre 22 h la veille et midi, alors que tu as porté le bracelet dans les 14
+// jours d'avant. Rien n'est deviné : la nuit n'existe pas, on dit pourquoi. 'sans pouls' si le bracelet a pourtant
+// mesuré ton oxygène ou ta variabilité (il était au poignet, mais n'a pas enregistré le pouls : 9-11/12), sinon
+// 'pas porte'. false s'il y a du pouls.
 export function nuitNonPortee(d, cle, maintenant) {
-  const j = debutJour(cle), fc = trie(d.fc);
-  return maintenant > j + 6 * H && entre(fc, j - 14 * JOUR, j - (24 - DEBUT_NUIT) * H).length > 0
-    && entre(fc, j - (24 - DEBUT_NUIT) * H, j + FIN_NUIT * H).length < 6;
+  const j = debutJour(cle), fc = trie(d.fc), a = j - (24 - DEBUT_NUIT) * H, b = j + FIN_NUIT * H;
+  if (maintenant <= j + 6 * H || !entre(fc, j - 14 * JOUR, a).length || entre(fc, a, b).length >= 6) return false;
+  const mesures = [...(d.spo2 || []), ...(d.vfc || [])].filter(x => x.t >= a && x.t < b).length;
+  return mesures >= 2 ? 'sans pouls' : 'pas porte';
 }
 
 // Siestes faites : celles que tu as déclarées ou confirmées, sauf si elles chevauchent une nuit (elles en font partie)

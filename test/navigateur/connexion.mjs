@@ -20,13 +20,23 @@ b = await ble();
 ok('1er lancement : Connecter ouvre la liste une fois', b.requestDevice === 1 && b.connexions === 1, await etat());
 
 await attendre(2500);
-ok('pouls en continu affiché', /^\d{2,3}/.test(await p.texte('#bpm') || '') && (await ble()).ecrits.includes('1e 01'), await p.texte('#bpm'));
+b = await ble();
+const etatCarte = () => js(`document.querySelector('#carteDirect').dataset.etat`);
+ok('connecté : pas de pouls en direct sans exercice, arrêt du « continu » 0x1e envoyé', !b.ecrits.includes('1e 01') && !b.ecrits.some(x => x.startsWith('69')) && b.ecrits.includes('1e 02') && await etatCarte() === 'connecte', await etat());
 await visibilite('hidden');
 b = await ble();
-ok('app quittée : connexion gardée, pouls en continu arrêté dans le bracelet', b.deconnexions === 0 && (await puce()).startsWith('Connecté') && b.ecrits.at(-1) === '1e 02', await etat());
-await visibilite('visible'); await attendre(2500);
+ok('app quittée : connexion gardée', b.deconnexions === 0 && (await puce()).startsWith('Connecté'), await etat());
+await visibilite('visible'); await attendre(1500);
 b = await ble();
-ok('retour : toujours connecté, le pouls en continu repart', b.connexions === 1 && (await puce()).startsWith('Connecté') && b.ecrits.filter(x => x === '1e 01').length >= 2 && /^\d{2,3}/.test(await p.texte('#bpm') || ''), await etat());
+ok('retour : toujours connecté, toujours sans pouls en direct', b.connexions === 1 && (await puce()).startsWith('Connecté') && !b.ecrits.some(x => x.startsWith('69') || x === '1e 01'), await etat());
+await p.clic('.onglets [data-vue="detente"]'); await attendre(300);
+await p.clic('#btnCoh'); await attendre(2000);
+b = await ble();
+ok('exercice de Détente : pouls en direct (0x69) et valeur affichée', b.ecrits.includes('69 01') && /^\d{2,3}/.test(await p.texte('#rsa') || ''), `${await p.texte('#rsa')} ${await etat()}`);
+await p.clic('#btnCoh'); await attendre(500);
+b = await ble();
+ok('fin de l’exercice : pouls en direct arrêté (0x6a)', b.ecrits.at(-1).startsWith('6a') && await etatCarte() === 'connecte', await etat());
+await p.clic('.onglets [data-vue="jour"]'); await attendre(300);
 ok('mesures automatiques lues à la connexion', ['16 01', '2c 01', '36 01', '38 01'].every(x => b.ecrits.includes(x)) && !b.ecrits.includes('16 02'), b.ecrits.filter(x => /^(16|2c|36|38) /.test(x)).join(' | '));
 
 await p.clic('#btnConnect'); await attendre(500);

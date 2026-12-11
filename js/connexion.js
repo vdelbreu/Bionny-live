@@ -3,7 +3,7 @@
 // - sinon protocole Colmi du Bionny 4.0 (bracelet.js) : mesure en direct, batterie, synchronisation de l'historique.
 import {
   UART, UART_ECRITURE, UART_NOTIF, V2, V2_ECRITURE, V2_NOTIF, demandes, minuitLocal,
-  lireDirect, lireContinu, lireBatterie, lireActiviteDirecte, CollecteFc, CollecteActivite, CollecteVfc, CollecteStress, CollecteGros, lireSommeil, entetesSommeil, lireSpo2,
+  lireDirect, lireBatterie, lireActiviteDirecte, CollecteFc, CollecteActivite, CollecteVfc, CollecteStress, CollecteGros, lireSommeil, entetesSommeil, lireSpo2,
   demandesReglages, lireReveils as decoderReveils, MESURES_AUTO, INTERVALLE_POULS, demandesMesures, lireMesureAuto,
 } from './bracelet.js';
 import { parseHR } from './coeur.js';
@@ -87,12 +87,6 @@ export async function ouvrir(appareil, rappels) {
     if (b) rappels.batterie(b.niveau);
     const a = lireActiviteDirecte(p);
     if (a) rappels.activite?.(a);
-    const tr = lireContinu(p);
-    if (tr) {
-      if (E.direct) { E.direct.continu = Date.now(); E.direct.derniere = Date.now(); }
-      if (tr.bpm > 0) rappels.mesure(tr.bpm, [], true);
-      return;
-    }
     const d = lireDirect(p);
     if (!d) return;
     if (E.direct) E.direct.paquet = Date.now();          // le bracelet répond : la mesure est en cours
@@ -105,6 +99,8 @@ export async function ouvrir(appareil, rappels) {
     }
   });
   envoyer(demandes.batterie()).catch(() => {});
+  // au cas où le bracelet serait resté dans le pouls « en continu » d'une ancienne version : il n'enregistre plus rien
+  envoyer(demandes.continuStop()).catch(() => {});
   return E.mode;
 }
 
@@ -197,45 +193,30 @@ export function fermer() {
 
 /* ---------- Mesure en direct (protocole Bionny) ---------- */
 
-// Pouls en direct, sans fin tant que l'app est ouverte. D'abord le mode continu (0x1e) : « continue » toutes les 30 s,
-// relancé si le bracelet se tait 10 s. S'il ne répond pas du tout en 8 s, mesures ponctuelles (0x69) enchaînées.
-export const DELAIS_DIRECT = { essai: 8000, silence: 10000, suite: 30000 };
+// Pouls en direct (0x69), seulement pendant un exercice de Détente : « continuer » toutes les 15 s tant que des valeurs
+// arrivent, relancé après 45 s sans aucun paquet, arrêté (0x6a) à la fin. Jamais en dehors : le bracelet doit rester
+// libre de faire ses mesures automatiques.
 export function demarrerDirect() {
   if (E.mode !== 'colmi' || E.direct) return;
   const t0 = Date.now();
-  E.direct = { mode: 'continu', debut: t0, continu: 0, suite: t0, derniere: 0, paquet: t0 };
-  info('pouls en continu : démarrage');
-  envoyer(demandes.continu()).catch(() => {});
+  E.direct = { debut: t0, suite: t0, derniere: 0, paquet: t0 };
+  info('pouls en direct : démarrage');
+  envoyer(demandes.direct()).catch(() => {});
   E.direct.minuterie = setInterval(() => {
     const d = E.direct, t = Date.now();
-    if (!d) return;
-    if (d.mode === 'continu') {
-      if (!d.continu && t - d.debut > DELAIS_DIRECT.essai) {
-        d.mode = 'ponctuel'; d.paquet = t; d.suite = t;
-        info('pouls en continu non géré : mesures ponctuelles');
-        envoyer(demandes.direct()).catch(() => {});
-      } else if (d.continu && t - d.continu > DELAIS_DIRECT.silence) {
-        d.continu = t; d.suite = t;
-        info('pouls en continu : relance après un silence');
-        envoyer(demandes.continu()).catch(() => {});
-      } else if (d.continu && t - d.suite >= DELAIS_DIRECT.suite) {
-        d.suite = t;
-        envoyer(demandes.continuSuite()).catch(() => {});
-      }
-    } else if (t - d.suite >= SUITE_MS) {
-      d.suite = t;
-      if (d.derniere && t - d.derniere < VIVANTE_MS) envoyer(demandes.directSuite()).catch(() => {});
-      else if (t - d.paquet > RELANCE_MS) { d.paquet = t; envoyer(demandes.direct()).catch(() => {}); }
-    }
+    if (!d || t - d.suite < SUITE_MS) return;
+    d.suite = t;
+    if (d.derniere && t - d.derniere < VIVANTE_MS) envoyer(demandes.directSuite()).catch(() => {});
+    else if (t - d.paquet > RELANCE_MS) { d.paquet = t; envoyer(demandes.direct()).catch(() => {}); }
   }, 1000);
 }
 
 export function arreterDirect() {
   if (!E.direct) return;
-  const mode = E.direct.mode;
   clearInterval(E.direct.minuterie);
   E.direct = null;
-  if (connecte() && E.mode === 'colmi') envoyer(mode === 'continu' ? demandes.continuStop() : demandes.directStop()).catch(() => {});
+  info('pouls en direct : arrêt');
+  if (connecte() && E.mode === 'colmi') envoyer(demandes.directStop()).catch(() => {});
 }
 
 /* ---------- Historique (protocole Bionny) ---------- */

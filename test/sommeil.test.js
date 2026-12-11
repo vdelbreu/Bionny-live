@@ -23,9 +23,15 @@ test('ta nuit du 10 au 11/12 : bracelet posé dès 18 h (sa « nuit » de 18 h �
 test('pas de pouls, pas de nuit : bracelet pas porté, rien n\'est deviné', () => {
   const d = donnees([releves(le(9, 23), le(10, 7), DORT)], [{ s: le(10, 23), e: le(11, 7), k: 'core' }]);
   assert.equal(nuit11(d), undefined);
-  assert.equal(nuitNonPortee(d, '2026-12-11', le(11, 14)), true);
+  assert.equal(nuitNonPortee(d, '2026-12-11', le(11, 14)), 'pas porte');
   assert.equal(nuitNonPortee(d, '2026-12-10', le(11, 14)), false);           // porté cette nuit-là
   assert.equal(nuitNonPortee(donnees([]), '2026-12-11', le(11, 14)), false); // jamais porté : rien à dire
+});
+
+test('nuit du 10 au 11/12 : bracelet au poignet (oxygène mesuré) mais pouls pas enregistré, on le dit', () => {
+  const d = { ...donnees([releves(le(9, 23), le(10, 7), DORT)]), spo2: [{ t: le(11, 2), v: 97 }, { t: le(11, 3), v: 98 }] };
+  assert.equal(nuit11(d), undefined);
+  assert.equal(nuitNonPortee(d, '2026-12-11', le(11, 14)), 'sans pouls');
 });
 
 test('sous ton pouls d\'éveil tu dors ; un relevé isolé au-dessus est un rêve', () => {

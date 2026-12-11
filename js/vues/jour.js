@@ -27,7 +27,10 @@ function dernieresNuits(c) {
     const cle = decalerJour(cleJour(c.maintenant), -k), n = c.ns.find(x => x.cle === cle && x.tst), j = c.J.get(cle);
     const jour = new Date(debutJour(cle)).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric' });
     if (n) lignes.push(`<li><a href="#donnees/sommeil/${cle}"><span>${jour} · ${heure(minutes(n.debut))} → ${heure(minutes(n.fin))}${j?.sieste ? ` · + ${duree(j.sieste)} de sieste` : ''}</span><b>${duree(n.tst + (j?.sieste ?? 0))}</b></a></li>`);
-    else if (!c.D.exemple && nuitNonPortee(c.D, cle, c.maintenant)) lignes.push(`<li><span>${jour} · bracelet pas porté</span><b>–</b></li>`);
+    else {
+      const sans = !c.D.exemple && nuitNonPortee(c.D, cle, c.maintenant);
+      if (sans) lignes.push(`<li><span>${jour} · ${SANS_NUIT[sans].court}</span><b>–</b></li>`);
+    }
   }
   return lignes.length ? `<h3 class="sous-titre">Tes dernières nuits</h3><ul class="liste nuits">${lignes.join('')}</ul>` : '';
 }
@@ -100,7 +103,7 @@ function tuileSommeil(c) {
   const n = derniereNuit(c), plan = planSommeil(c), e = etatSommeil(n, plan);
   const sieste = siestesDuJour(c).reduce((a, x) => a + x.fin - x.debut, 0), proposees = aConfirmer(c).length;
   const pasPorte = !n && nuitNonPortee(c.D, cleJour(c.maintenant), c.maintenant);
-  const sous = proposees ? 'sieste à confirmer ?' : pasPorte ? 'bracelet pas porté' : !n ? 'pas de nuit' : sieste ? `cette nuit · + ${duree(sieste)} de sieste` : `cette nuit · ${e.court}`;
+  const sous = proposees ? 'sieste à confirmer ?' : pasPorte ? SANS_NUIT[pasPorte].court : !n ? 'pas de nuit' : sieste ? `cette nuit · + ${duree(sieste)} de sieste` : `cette nuit · ${e.court}`;
   return tuile({ id: 'sommeil', label: 'Sommeil', valeur: n ? duree(n.tst) : '–', niveau: proposees ? 'moyen' : e.niveau,
     barre: n ? barreProgression(n.tst, c.R.objectif * 60e3) : '', sous });
 }
@@ -149,7 +152,7 @@ const FICHES = {
     const n = derniereNuit(c), plan = planSommeil(c), s = semaine(c);
     const recentes = siestesFaites(c.D, c.ns).filter(x => x.fin > c.maintenant - 36 * 3600e3);
     const pasPorte = !n && !c.D.exemple && nuitNonPortee(c.D, cleJour(c.maintenant), c.maintenant);
-    const cle = pasPorte ? PAS_PORTE : phraseSommeil(n, plan);
+    const cle = pasPorte ? SANS_NUIT[pasPorte].long : phraseSommeil(n, plan);
     return { titre: 'Sommeil', corps: `<p class="fiche-cle">${esc(cle)}</p>
       <div class="tuiles">
         ${n ? `<div><span>Cette nuit</span><strong>${duree(n.tst)}</strong><em>${heure(minutes(n.debut))} → ${heure(minutes(n.fin))}</em></div>` : ''}
@@ -220,8 +223,11 @@ const FICHES = {
   },
 };
 const minutes = t => { const d = new Date(t); return d.getHours() * 60 + d.getMinutes(); };
-// pas de pouls cette nuit (sommeil.js, nuitNonPortee) : on le dit, rien n'est deviné
-const PAS_PORTE = "Tu n'as pas porté le bracelet cette nuit : sans pouls, pas de nuit. Rien n'est deviné.";
+// pas de pouls cette nuit (sommeil.js, nuitNonPortee) : on dit pourquoi, rien n'est deviné
+const SANS_NUIT = {
+  'pas porte': { court: 'bracelet pas porté', long: "Tu n'as pas porté le bracelet cette nuit : sans pouls, pas de nuit. Rien n'est deviné." },
+  'sans pouls': { court: 'pouls pas enregistré', long: "Le bracelet était au poignet (il a mesuré ton oxygène) mais n'a pas enregistré ton pouls : sans pouls, pas de nuit. Avant de dormir, connecte-le une fois (ViaWrist le remet à l'heure et vérifie ses mesures), puis ferme l'app." },
+};
 
 // Heure de réveil : corrigeable, avec d'où viennent les heures (ton pouls, ou toi)
 function reveilNuit(n) {
