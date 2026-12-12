@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { planSommeil, effort, conseilJour, detecter, repondre, heure, SUGGESTIONS, phraseCoeur } from '../js/coach.js';
+import { planSommeil, effort, conseilJour, heure, phraseCoeur, phraseBesoin } from '../js/coach.js';
 import { vide, cleJour, MIN, H } from '../js/sante.js';
 import { nuits } from '../js/sommeil.js';
 import { journees, fiabilite } from '../js/stats.js';
@@ -59,7 +59,6 @@ test('planSommeil : passé l\'heure, il dit combien de sommeil reste possible', 
   assert.equal(heure(p.coucher), '22 h 45');
   assert.equal(p.tard, true);
   assert.equal(p.possible, 7 * H + 15 * MIN);       // 23 h 30 → 7 h, moins 15 min pour s'endormir
-  assert.match(repondre('coucher', c).lignes[0], /va te coucher maintenant\*\*, tu peux encore dormir 7 h 15/);
 });
 
 test('effort : 64 % de la FC max = modéré, 77 % = intense compté double, une séance remplace les relevés', () => {
@@ -70,46 +69,6 @@ test('effort : 64 % de la FC max = modéré, 77 % = intense compté double, une 
   assert.deepEqual(effort(c, t0, t0 + H), { moderes: 30, intenses: 10, total: 50 });
   c.D.seances = [{ debut: t0, fin: t0 + 20 * MIN, effort: { moderes: 20, intenses: 0 } }];
   assert.deepEqual(effort(c, t0, t0 + H), { moderes: 25, intenses: 10, total: 45 });
-});
-
-test('detecter : la question libre va vers la bonne réponse', () => {
-  assert.equal(detecter('Je dois me coucher à quelle heure ce soir ?'), 'coucher');
-  assert.equal(detecter("Combien d'heures je dois dormir ?"), 'coucher');
-  assert.equal(detecter('je suis crevé'), 'energie');
-  assert.equal(detecter('Est-ce que je dors bien ?'), 'sommeil');
-  assert.equal(detecter('je ne dors pas bien'), 'sommeil');
-  assert.equal(detecter('je peux aller courir ?'), 'sport');
-  assert.equal(detecter("j'ai fait combien de pas aujourd'hui"), 'pas');
-  assert.equal(detecter('mon pouls est normal ?'), 'coeur');
-  assert.equal(detecter('fais moi un bilan'), 'semaine');
-  assert.equal(detecter('bonjour'), 'aide');
-});
-
-test('repondre : chaque suggestion donne des phrases complètes, sans valeur manquante', () => {
-  for (const c of [contexte(), contexte({ heures: 8, reveil: '07:30', fcJour: 140 })]) {
-    for (const [id] of [...SUGGESTIONS, ['pas'], ['oxygene'], ['stress'], ['calories'], ['aide']]) {
-      const r = repondre(id, c);
-      assert.equal(r.id, id);
-      assert.ok(r.lignes.length >= 1, id);
-      assert.ok(r.lignes.length <= 3, `${id} : réponse trop longue (${r.lignes.length} lignes)`);
-      for (const l of r.lignes) {
-        assert.doesNotMatch(l, /undefined|NaN|null|\[object/, `${id} : ${l}`);
-        assert.ok(l.length <= 170, `${id} : phrase trop longue : ${l}`);
-      }
-    }
-  }
-  const coucher = repondre('coucher', contexte()).lignes;
-  assert.match(coucher[0], /au lit vers 20 h 45\*\*, pour te lever à 6 h 00/);
-  assert.match(coucher[1], /Vise \*\*9 h 00\*\*, plus que tes 8 h 00 : tes 7 dernières nuits font 7 h 00 en moyenne, il te manque 7 h 00/);
-  assert.match(coucher[2], /bien plus tôt que d'habitude/);
-  assert.match(repondre('coucher', contexte({ heures: 8, reveil: '07:30' })).lignes[1], /\*\*8 h 00\*\* suffisent/);
-});
-
-test('repondre : une question libre incomprise le dit, au lieu de répondre à côté', () => {
-  const r = repondre('bonjour', contexte());
-  assert.equal(r.id, 'aide');
-  assert.match(r.lignes[0], /pas compris/);
-  assert.doesNotMatch(repondre('aide', contexte()).lignes[0], /pas compris/);
 });
 
 test('conseilJour : après une bonne nuit et peu d\'effort, il propose une vraie séance', () => {
@@ -138,7 +97,7 @@ test('planSommeil : les siestes de la semaine réduisent la dette', () => {
   const p = planSommeil(c);
   assert.equal(avant - p.dette, 90 * MIN);
   assert.equal(p.siestes, 90 * MIN);
-  assert.match(repondre('coucher', c).lignes[1], /\(\+ 1 h 30 de siestes\)/);
+  assert.match(phraseBesoin(p, c.R.objectif * MIN), /\(\+ 1 h 30 de siestes\)/);
 });
 
 test("planSommeil : le réveil de l'Horloge du matin visé passe avant l'heure de lever réglée", () => {

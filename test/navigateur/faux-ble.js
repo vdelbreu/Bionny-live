@@ -29,10 +29,14 @@
       emettre(p16(p[0], 0x01, actif ? 0x01 : (p[0] === 0x16 ? 0x02 : 0x00), p[0] === 0x16 ? (actif ? 5 : 0) : 0));
     }
     if ([0x16, 0x2c, 0x36, 0x38].includes(p[0]) && p[1] === 0x02) { (etat.rallumees ||= []).push(p[0]); emettre(p16(p[0], 0x02)); }
-    if (p[0] === 0x69 && p[2] === 1) emettre(p16(0x69, 1, 0, 64));
-    // pouls en continu : une valeur par seconde jusqu'à l'arrêt (1e 02) ou la déconnexion
-    if (p[0] === 0x1e && p[1] === 0x01 && !etat.continu) etat.continu = setInterval(() => { if (appareil.gatt.connected) emettre(p16(0x1e, 66 + Math.round(Math.random() * 4))); }, 1000);
-    if (p[0] === 0x1e && p[1] === 0x02) { clearInterval(etat.continu); etat.continu = null; }
+    // pouls en direct (0x69) : une valeur tout de suite, puis une par seconde jusqu'à l'arrêt (6a) ou la déconnexion
+    if (p[0] === 0x69 && p[2] === 1) {
+      emettre(p16(0x69, 1, 0, 64));
+      if (!etat.direct) etat.direct = setInterval(() => { if (appareil.gatt.connected) emettre(p16(0x69, 1, 0, 62 + Math.round(Math.random() * 4))); }, 1000);
+    }
+    if (p[0] === 0x6a) { clearInterval(etat.direct); etat.direct = null; }
+    // « en continu » (0x1e) : le vrai bracelet ne renvoie que des 0
+    if (p[0] === 0x1e && p[1] === 0x01) emettre(p16(0x1e, 0));
   };
   const carac = () => ({ properties: { write: true }, addEventListener: (_, f) => ecoutes.push(f), startNotifications: async () => {},
     writeValueWithResponse: async p => repondre(p), writeValueWithoutResponse: async p => repondre(p) });
@@ -50,7 +54,7 @@
         return { getCharacteristic: async () => carac() };
       } };
     },
-    disconnect() { if (!this.connected) return; this.connected = false; clearInterval(etat.continu); etat.continu = null; etat.deconnexions++; appareil.dispatchEvent(new Event('gattserverdisconnected')); },
+    disconnect() { if (!this.connected) return; this.connected = false; clearInterval(etat.direct); etat.direct = null; etat.deconnexions++; appareil.dispatchEvent(new Event('gattserverdisconnected')); },
   };
   Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: {
     requestDevice: async options => { etat.requestDevice++; etat.toutMontrer = !!options?.acceptAllDevices; sessionStorage.setItem('faux-autorise', '1'); return appareil; },

@@ -11,11 +11,10 @@ import { journal, info, mettreALHeure, lireReveils, ecrireReveils, vibrer, verif
 import { reveilsVoulus, memesReveils, rappelsImportes, tropDeReveils, joursCourts, lireHorloge, prochainsReveils, RAFALE } from './reveil.js';
 import { $, nf, toast } from './ui.js';
 import { rendreJour, brancherFiches } from './vues/jour.js';
-import { rendreCoach, brancherCoach } from './vues/coach.js';
 import { rendreDonnees, brancherDonnees, ouvrirDonnees } from './vues/donnees.js';
 
-const VUES = ['jour', 'coach', 'donnees', 'detente', 'reveil', 'reglages'];
-const ANCIENNES = { direct: 'jour', semaine: 'donnees', bilan: 'coach' };
+const VUES = ['jour', 'donnees', 'detente', 'reveil', 'reglages'];
+const ANCIENNES = { direct: 'jour', semaine: 'donnees', bilan: 'jour', coach: 'jour' };   // onglet Coach retiré le 12/12
 // objectif en minutes ; leverJours = heure de lever « HH:MM » par jour de la semaine (0 = dimanche), selon tes cours ;
 // reveil = ancienne heure unique, gardée seulement le temps de la reporter sur un jour
 // santeJusqua = date de la dernière mesure de pouls envoyée vers Apple Santé
@@ -455,7 +454,6 @@ function rendreReglages() {
 function rendre(v = vue) {
   $('#bandeauExemple').hidden = !D.exemple;
   if (v === 'jour') rendreJour(contexte());
-  else if (v === 'coach') rendreCoach(contexte());
   else if (v === 'donnees') rendreDonnees(contexte());
   else if (v === 'reglages') rendreReglages();
   else if (v === 'reveil') rendreReveils();
@@ -497,7 +495,6 @@ function demarrer() {
     },
   });
   brancherDonnees(() => rendre('donnees'));
-  brancherCoach(contexte);
   brancherFiches();
 
   document.querySelectorAll('.onglets button').forEach(b => { b.onclick = () => montrerVue(b.dataset.vue); });

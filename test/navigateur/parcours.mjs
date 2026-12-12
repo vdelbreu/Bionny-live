@@ -6,8 +6,8 @@ const { js, ok, texte, clic } = p;
 await p.iphone();
 await p.aller('/outils/apercu.html#jour', 2500);
 
-// 6 onglets, étiquettes lisibles sans déborder sur un écran d'iPhone
-ok('6 onglets', (await js(`document.querySelectorAll('.onglets button').length`)) === 6);
+// 5 onglets (le Coach est retiré), étiquettes lisibles sans déborder sur un écran d'iPhone
+ok('5 onglets, sans Coach', (await js(`document.querySelectorAll('.onglets button').length`)) === 5 && !(await js(`!!document.querySelector('[data-vue="coach"]')`)));
 ok('étiquettes des onglets sans débordement', await js(`[...document.querySelectorAll('.onglets button')].every(b => b.scrollWidth <= b.clientWidth + 1)`));
 
 // Aujourd'hui : tuiles, puis fiches au toucher
@@ -36,17 +36,6 @@ for (const id of ['forme', 'sommeil', 'pas', 'coeur', 'oxygene']) {
   await clic('[data-fermer]'); await attendre(100);
 }
 
-// Coach
-await clic('.onglets [data-vue="coach"]'); await attendre(400);
-ok('coach : message d’accueil', (await js(`document.querySelectorAll('#chat .bulle.coach').length`)) >= 1);
-await clic('[data-q="coucher"]'); await attendre(800);
-ok('coach : réponse sous la question', /au lit vers|va te coucher maintenant/.test(await texte('#chat .echange .bulle.coach')));
-const pos = await js(`(() => { const r = document.querySelector('#chat .echange').getBoundingClientRect(); return [Math.round(r.top), innerHeight]; })()`);
-ok('coach : réponse visible à l’écran', pos[0] >= 0 && pos[0] < pos[1] - 120, pos.join(' / '));
-await js(`(() => { document.querySelector('#question').value = 'je suis crevé'; document.querySelector('#saisieCoach').requestSubmit(); })()`); await attendre(300);
-ok('coach : question libre comprise', !/pas compris/.test(await texte('#chat .echange .bulle.coach')), (await texte('#chat .echange .bulle.coach')).slice(0, 70));
-await js(`(() => { document.querySelector('#question').value = 'bonjour'; document.querySelector('#saisieCoach').requestSubmit(); })()`); await attendre(300);
-ok('coach : question incomprise signalée', /pas compris/.test(await texte('#chat .echange .bulle.coach')));
 // Détente : choix de l'exercice et de la durée, cercle guidé
 await clic('.onglets [data-vue="detente"]'); await attendre(300);
 ok('détente : 4 exercices', (await js(`document.querySelectorAll('#exos [data-exo]').length`)) === 4);

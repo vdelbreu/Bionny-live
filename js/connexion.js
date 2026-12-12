@@ -193,9 +193,9 @@ export function fermer() {
 
 /* ---------- Mesure en direct (protocole Bionny) ---------- */
 
-// Pouls en direct (0x69), seulement pendant un exercice de Détente : « continuer » toutes les 15 s tant que des valeurs
-// arrivent, relancé après 45 s sans aucun paquet, arrêté (0x6a) à la fin. Jamais en dehors : le bracelet doit rester
-// libre de faire ses mesures automatiques.
+// Pouls en direct (0x69) : « continuer » toutes les 15 s tant que des valeurs arrivent, relancé après 45 s sans aucun
+// paquet, arrêté (0x6a) à la fin. live.js le limite (10 min par ouverture, hors exercice de Détente) : le bracelet doit
+// rester libre de faire ses mesures automatiques.
 export function demarrerDirect() {
   if (E.mode !== 'colmi' || E.direct) return;
   const t0 = Date.now();

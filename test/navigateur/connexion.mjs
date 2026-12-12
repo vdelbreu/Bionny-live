@@ -22,21 +22,30 @@ ok('1er lancement : Connecter ouvre la liste une fois', b.requestDevice === 1 &&
 await attendre(2500);
 b = await ble();
 const etatCarte = () => js(`document.querySelector('#carteDirect').dataset.etat`);
-ok('connecté : pas de pouls en direct sans exercice, arrêt du « continu » 0x1e envoyé', !b.ecrits.includes('1e 01') && !b.ecrits.some(x => x.startsWith('69')) && b.ecrits.includes('1e 02') && await etatCarte() === 'connecte', await etat());
+const bpmAffiche = async () => /^\d{2,3}/.test(await p.texte('#bpm') || '');
+ok('connecté : ton pouls en direct (0x69) affiché, jamais le « continu » 0x1e', b.ecrits.includes('69 01') && !b.ecrits.includes('1e 01') && b.ecrits.includes('1e 02') && await bpmAffiche() && await etatCarte() === 'direct', `${await p.texte('#bpm')} ${await etat()}`);
 await visibilite('hidden');
 b = await ble();
-ok('app quittée : connexion gardée', b.deconnexions === 0 && (await puce()).startsWith('Connecté'), await etat());
+ok('app quittée : connexion gardée, pouls en direct arrêté dans le bracelet', b.deconnexions === 0 && (await puce()).startsWith('Connecté') && b.ecrits.at(-1).startsWith('6a'), await etat());
 await visibilite('visible'); await attendre(1500);
 b = await ble();
-ok('retour : toujours connecté, toujours sans pouls en direct', b.connexions === 1 && (await puce()).startsWith('Connecté') && !b.ecrits.some(x => x.startsWith('69') || x === '1e 01'), await etat());
+ok('retour : toujours connecté, le pouls en direct repart', b.connexions === 1 && (await puce()).startsWith('Connecté') && b.ecrits.filter(x => x === '69 01').length >= 2 && await bpmAffiche(), await etat());
 await p.clic('.onglets [data-vue="detente"]'); await attendre(300);
-await p.clic('#btnCoh'); await attendre(2000);
-b = await ble();
-ok('exercice de Détente : pouls en direct (0x69) et valeur affichée', b.ecrits.includes('69 01') && /^\d{2,3}/.test(await p.texte('#rsa') || ''), `${await p.texte('#rsa')} ${await etat()}`);
+await p.clic('#btnCoh'); await attendre(1500);
+ok('exercice de Détente : pouls affiché', /^\d{2,3}/.test(await p.texte('#rsa') || ''), `${await p.texte('#rsa')} ${await etat()}`);
 await p.clic('#btnCoh'); await attendre(500);
 b = await ble();
-ok('fin de l’exercice : pouls en direct arrêté (0x6a)', b.ecrits.at(-1).startsWith('6a') && await etatCarte() === 'connecte', await etat());
+ok('fin de l’exercice : le pouls en direct continue sur Aujourd’hui', !b.ecrits.at(-1).startsWith('6a') && await etatCarte() === 'direct', await etat());
 await p.clic('.onglets [data-vue="jour"]'); await attendre(300);
+// 10 min plus tard : pause, puis « Voir mon pouls » relance
+await js(`(() => { window.__now = Date.now; Date.now = () => window.__now() + 11 * 60e3; })()`); await attendre(600);
+b = await ble();
+ok('après 10 min : pouls en direct en pause, arrêté dans le bracelet, bouton pour le relancer', await etatCarte() === 'connecte' && b.ecrits.at(-1).startsWith('6a') && !(await js(`document.querySelector('#btnDirect').hidden`)), await etat());
+await p.clic('#btnDirect'); await attendre(1200);
+b = await ble();
+ok('« Voir mon pouls » : le direct repart', b.ecrits.at(-1) === '69 01' || b.ecrits.filter(x => x === '69 01').length >= 3, await etat());
+ok('« Voir mon pouls » : valeur affichée, bouton caché', await bpmAffiche() && await js(`document.querySelector('#btnDirect').hidden`), await etat());
+await js(`Date.now = window.__now`);
 ok('mesures automatiques lues à la connexion', ['16 01', '2c 01', '36 01', '38 01'].every(x => b.ecrits.includes(x)) && !b.ecrits.includes('16 02'), b.ecrits.filter(x => /^(16|2c|36|38) /.test(x)).join(' | '));
 
 await p.clic('#btnConnect'); await attendre(500);

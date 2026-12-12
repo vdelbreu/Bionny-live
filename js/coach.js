@@ -1,9 +1,9 @@
-// Coach : transforme tes données en conseils courts et concrets. Aucune invention : chaque phrase s'appuie sur une
+// Conseils : transforme tes données en conseils courts et concrets. Aucune invention : chaque phrase s'appuie sur une
 // mesure du bracelet ou une règle reconnue (OMS : 150 min d'effort par semaine ; ACSM : effort modéré dès 64 % de la
 // FC max, intense dès 77 %), et dit quand les données manquent. Pur, testé dans test/coach.test.js.
-import { duree, cleJour, debutJour, moyenne, ecartType, recuperation, norm, MIN, JOUR } from './sante.js';
+import { duree, cleJour, debutJour, moyenne, ecartType, recuperation, MIN, JOUR } from './sante.js';
 import { siestesFaites } from './sommeil.js';
-import { repere, joursPasses, decalerJour, comparerSemaines } from './stats.js';
+import { decalerJour, comparerSemaines } from './stats.js';
 
 export const OBJECTIF_EFFORT = 150;     // minutes par semaine (OMS)
 const LATENCE = 15;                      // minutes pour s'endormir, valeur habituelle
@@ -176,41 +176,8 @@ export function phrasePas(pas, objectif, enCours) {
   return h >= 17 ? `Encore ${nf(objectif - pas)} pas : une marche de ${Math.ceil((objectif - pas) / 100)} min suffit.` : 'Journée en cours : 10 min de marche après le déjeuner aident beaucoup.';
 }
 
-/* ---------- Questions au coach ---------- */
+/* ---------- Phrases ---------- */
 
-export const SUGGESTIONS = [
-  ['jour', "Je fais quoi aujourd'hui ?"],
-  ['coucher', 'À quelle heure me coucher ?'],
-  ['sport', 'Je fais du sport ?'],
-  ['energie', 'Pourquoi je suis fatigué ?'],
-  ['sommeil', 'Comment je dors ?'],
-  ['coeur', 'Mon cœur va bien ?'],
-  ['semaine', 'Ma semaine'],
-  ['mieuxDormir', 'Comment mieux dormir ?'],
-];
-
-const REGLES = [
-  ['coucher', /(coucher|ce soir|quelle heure|reveil|lever|combien d.?heures)/],
-  ['mieuxDormir', /(mieux dormir|astuce|m.?endormir|insomni|conseil.*(dorm|sommeil))/],
-  ['energie', /(fatigu|creve|energie|epuis|pas en forme|coup de barre)/],
-  ['sport', /(sport|entrain|courir|course|muscu|seance|cardio|bouger|velo|foot|salle|effort)/],
-  ['sommeil', /(dormi|dors|dormir|sommeil|nuit|profond|paradoxal|reve)/],
-  ['coeur', /(coeur|\bfc\b|pouls|cardiaque|bpm|tension)/],
-  ['pas', /(\bpas\b.*(jour|aujourd|fait|combien)|nombre de pas|marche|\bkm\b|distance)/],
-  ['semaine', /(semaine|bilan|global|resume|tendance|mois|progres|evolution)/],
-  ['oxygene', /(oxygen|spo2|saturation|respir)/],
-  ['stress', /(stress|variabilit|hrv|vfc)/],
-  ['calories', /(calorie|kcal|manger|poids|maigrir)/],
-  ['jour', /(aujourd|quoi faire|programme|journee)/],
-];
-export function detecter(texte) {
-  const t = norm(texte).replace(/['’]/g, ' ');
-  return REGLES.find(([, r]) => r.test(t))?.[0] ?? 'aide';
-}
-
-const derniereNuit = c => { const n = c.ns.filter(x => x.tst).at(-1); return n && c.maintenant - n.fin < 20 * 3600e3 ? n : null; };
-const NIVEAU = { ok: 'bonne', moyen: 'moyenne', bas: 'faible' };
-const phraseCoucher = p => p.tard ? `**au lit maintenant** (encore ${duree(p.possible)} de sommeil possible)` : `**au lit vers ${heure(p.coucher)}**`;
 // Plus ou moins que ton objectif, et pourquoi : moyenne et dette de tes dernières nuits
 const phraseSieste = p => (p.siesteJour ? ` Ta sieste d'aujourd'hui (${duree(p.siesteJour)}) compte : il te faut d'autant moins cette nuit, 7 h au moins.` : '')
   + (p.siesteTardive ? " Elle a fini moins de 8 h avant ton coucher : tu mettras peut-être plus de temps à t'endormir." : '');
@@ -223,137 +190,6 @@ const phraseBesoinNuit = (p, objectif) => {
 };
 export const phraseAvance = p => p.avance >= 60 && !p.tard
   ? "C'est bien plus tôt que d'habitude : coupe les écrans et tamise la lumière 1 h avant, ça aide à s'endormir." : '';
-const signeBpm = d => Math.abs(d) < 1 ? 'stable' : `${d > 0 ? '+' : ''}${Math.round(d)} bpm sur une semaine`;
-
-// Réponses courtes : 3 lignes au plus, l'essentiel en premier (il ne lit pas les pavés)
-const REPONSES = {
-  jour(c) {
-    const cj = conseilJour(c), plan = planSommeil(c), n = derniereNuit(c);
-    const soir = plan.coucher == null ? '' : plan.tard ? ', **au lit maintenant**' : `, **au lit vers ${heure(plan.coucher)}** ce soir`;
-    return [
-      `**${cj.titre}** aujourd'hui${soir}.`,
-      n ? `Cette nuit : ${duree(n.tst)} de sommeil, récupération ${NIVEAU[cj.rec?.niveau] ?? 'non calculée'}.` : "Synchronise le bracelet pour que j'aie ta dernière nuit.",
-      cj.phrase,
-    ];
-  },
-
-  coucher(c) {
-    const p = planSommeil(c);
-    if (p.coucher == null) return ["Dis-moi à quelle heure tu te lèves (carte Sommeil, sur Aujourd'hui) et je calcule ton heure de coucher."];
-    return [
-      p.tard ? `Il est l'heure : **va te coucher maintenant**, tu peux encore dormir ${duree(p.possible)} avant ton lever à ${heure(p.lever)}.`
-        : `Ce soir, **au lit vers ${heure(p.coucher)}**, pour te lever à ${heure(p.lever)}.`,
-      phraseBesoin(p, c.R.objectif * MIN),
-      phraseAvance(p),
-    ];
-  },
-
-  sommeil(c) {
-    const n = derniereNuit(c), s = semaine(c), obj = c.R.objectif * MIN;
-    if (!s.nuits) return ['Aucune nuit ces 7 derniers jours : garde le bracelet la nuit et synchronise le matin.'];
-    return [
-      n ? `Cette nuit : **${duree(n.tst)}**, ${etatSommeil(n, planSommeil(c)).court}.` : `Sur ${s.nuits} nuits : **${duree(s.tst)}** en moyenne.`,
-      n ? `Sur ${s.nuits} nuit${s.nuits > 1 ? 's' : ''} : ${duree(s.tst)} en moyenne, endormi vers ${heure(s.coucher)}${planSommeil(c).siestes ? `, plus ${duree(planSommeil(c).siestes)} de siestes` : ''}.` : '',
-      s.tst < obj - 30 * MIN ? 'Tu dors moins que ton objectif : avance ton coucher de 30 min.'
-        : s.regularite > 45 ? `Tes horaires bougent beaucoup (± ${Math.round(s.regularite)} min) : vise la même heure chaque soir.` : 'Bon rythme, continue comme ça.',
-    ];
-  },
-
-  sport(c) {
-    const cj = conseilJour(c), e = effortSemaine(c), s = semaine(c);
-    return [
-      `**${cj.titre}** aujourd'hui. Cette semaine : **${e.total} / ${OBJECTIF_EFFORT} min** d'effort.`,
-      cj.phrase,
-      e.total < 30 && s.pas.cette?.moy > 7000 ? 'Tu marches beaucoup, mais ton cœur monte rarement : 2 ou 3 séances de cardio feraient la différence.'
-        : e.total < OBJECTIF_EFFORT ? "Sport fait sans le bracelet ? Ajoute-le dans la tuile Effort, sur Aujourd'hui." : '',
-    ];
-  },
-
-  energie(c) {
-    const s = semaine(c), p = planSommeil(c), cj = conseilJour(c), e = effortSemaine(c);
-    const causes = [];
-    if (p.dette >= 60 * MIN) causes.push(`Tu as **${duree(p.dette)} de sommeil en retard** sur 7 nuits.`);
-    if (s.coucher != null && s.coucher > 30 && s.coucher < 6 * 60) causes.push(`Tu t'endors tard (vers ${heure(s.coucher)}) : le réveil coupe ta fin de nuit.`);
-    if (s.regularite > 45) causes.push(`Tes horaires varient de ± ${Math.round(s.regularite)} min : ton horloge interne se dérègle.`);
-    if (s.decalageWeekend > 90) causes.push(`Tu te lèves ${duree(Math.round(s.decalageWeekend / 5) * 5 * MIN)} plus tard le week-end : un petit décalage horaire chaque semaine.`);
-    if (cj.rec?.raisons.some(r => /FC de repos/.test(r.texte) && r.niveau !== 'ok')) causes.push('Ton cœur au repos est plus haut que d\'habitude : fatigue, stress, alcool ou début de maladie.');
-    if (e.total < 30) causes.push('Presque pas d\'effort cette semaine : bouger donne de l\'énergie, pas l\'inverse.');
-    if (!causes.length) return ['Rien d\'anormal dans tes données : sommeil, rythme et cœur sont bons.', "Regarde l'alimentation, l'eau et ta charge de travail. Si ça dure plus de 2 semaines, vois un médecin."];
-    return causes.slice(0, 3);   // de la plus forte à la plus faible
-  },
-
-  coeur(c) {
-    const n = derniereNuit(c), auj = cleJour(c.maintenant);
-    const r = repere(c.J, decalerJour(auj, n ? 0 : 1), j => j.rhr);
-    const v = n?.fcNuit?.repos ?? [...c.J.values()].reverse().find(j => j.rhr != null)?.rhr ?? null;
-    if (v == null) return ['Pas encore de cœur au repos : il faut une nuit mesurée.'];
-    const lignes = [`Cœur au repos : **${v} bpm**${r ? ` (ta normale : ${Math.round(r.bas)} à ${Math.round(r.haut)})` : ''}. ${phraseCoeur(v, r)}`];
-    // tendance sur 30 jours : moyenne des 7 premiers jours face aux 7 derniers
-    const serie = joursPasses(30, c.maintenant).map(k => c.J.get(k)?.rhr).filter(Number.isFinite);
-    const d = serie.length >= 14 ? moyenne(serie.slice(-7)) - moyenne(serie.slice(0, 7)) : null;
-    lignes.push(d == null ? 'Entre 50 et 70 bpm au repos, c\'est courant ; plus bas, c\'est souvent un cœur entraîné.'
-      : d <= -2 ? `Il a baissé de ${Math.round(-d)} bpm en un mois : ta forme progresse.`
-      : d >= 3 ? `Il a monté de ${Math.round(d)} bpm en un mois : plus de sommeil et moins d'alcool aident.` : 'Stable sur le mois.');
-    if (v >= (r?.moy ?? 999) + 10) lignes.push('S\'il reste aussi haut plusieurs jours ou si tu te sens mal, vois un médecin.');
-    return lignes;
-  },
-
-  pas(c) {
-    const auj = cleJour(c.maintenant), j = c.J.get(auj), s = semaine(c);
-    const pas = Math.max(j?.pas ?? 0, c.pasDirect?.cle === auj ? c.pasDirect.pas : 0);
-    return [`Aujourd'hui : **${nf(pas)} pas** sur ${nf(c.R.objectifPas)}. ${phrasePas(pas, c.R.objectifPas, true)}`,
-      s.pas.cette ? `Moyenne sur 7 jours : ${nf(s.pas.cette.moy)} pas par jour.` : ''];
-  },
-
-  semaine(c) {
-    const s = semaine(c), p = planSommeil(c);
-    return [
-      s.effort.total < OBJECTIF_EFFORT / 2 ? 'Ta priorité : **2 ou 3 séances** où ton cœur monte vraiment.'
-        : s.tst != null && s.tst < c.R.objectif * MIN - 30 * MIN ? 'Ta priorité : **dormir plus**, en avançant ton coucher.' : '**Belle semaine**, garde ce rythme.',
-      s.nuits ? `Sommeil : ${duree(s.tst)} par nuit, endormi vers ${heure(s.coucher)}${p.dette >= 30 * MIN ? `, ${duree(p.dette)} de retard` : ''}.` : 'Sommeil : pas de nuit cette semaine.',
-      `Activité : ${s.pas.cette ? `${nf(s.pas.cette.moy)} pas par jour, ` : ''}${s.effort.total} min d'effort sur ${OBJECTIF_EFFORT}${s.rhr.cette ? `. Cœur au repos : ${Math.round(s.rhr.cette.moy)} bpm${s.rhr.ecart != null ? `, ${signeBpm(s.rhr.ecart)}` : ''}` : ''}.`,
-    ];
-  },
-
-  mieuxDormir(c) {
-    const s = semaine(c), p = planSommeil(c), conseils = [];
-    if (s.regularite > 45 || s.decalageWeekend > 90) conseils.push('**Des horaires réguliers**, moins d\'1 h d\'écart d\'un jour à l\'autre : chez les étudiants, c\'est lié à de meilleurs résultats.');
-    if (p.avance >= 60) conseils.push(`**Écrans coupés et lumière tamisée** 1 h avant ${heure(p.coucher)} : ton corps a l'habitude de s'endormir plus tard.`);
-    conseils.push('**Lumière du jour le matin**, écrans en mode nuit le soir.', '**Pas de café après 14 h**, chambre fraîche et sombre.');
-    return conseils.slice(0, 3);
-  },
-
-  oxygene(c) {
-    const v = [...c.J.values()].filter(j => j.nuit?.spo2Nuit).slice(-7);
-    if (!v.length) return ["Pas encore de mesure d'oxygène la nuit."];
-    const moy = Math.round(moyenne(v.map(j => j.nuit.spo2Nuit.moy))), min = Math.min(...v.map(j => j.nuit.spo2Nuit.min));
-    return [`Oxygène la nuit : **${moy} %** en moyenne, minimum ${min} %.`,
-      moy >= 95 ? 'Normal : entre 95 et 100 %, ton sang transporte bien l\'oxygène.' : 'Un peu bas. Au poignet la mesure est imprécise ; si ça se répète, vois un médecin.'];
-  },
-
-  stress(c) {
-    return [
-      c.fiab.stress.fiable ? 'Ton stress est affiché dans Données.' : 'Le « stress » du bracelet monte quand tu dors, ce qu\'un vrai stress ne fait pas : je ne l\'utilise pas.',
-      c.fiab.vfc.fiable ? 'Ta variabilité cardiaque est affichée dans Données.' : 'Sa « variabilité » ne bouge presque pas : je ne l\'utilise pas. Pour ta fatigue, ton cœur au repos est plus fiable.',
-    ];
-  },
-
-  calories() {
-    return ['Je n\'affiche pas les calories : le bracelet ne dit pas leur unité, et je préfère ne rien montrer plutôt qu\'un chiffre faux.'];
-  },
-
-  aide() {
-    return ['Je réponds à partir de tes données. Touche une question au-dessus, ou écris la tienne.'];
-  },
-};
-const INCOMPRIS = ["Je n'ai pas compris.", 'Je sais répondre sur ton sommeil, ton heure de coucher, le sport, la fatigue, ton cœur, tes pas et ta semaine.'];
-
-// Réponse en lignes de texte (**gras** autorisé). question = identifiant de suggestion ou texte libre.
-export function repondre(question, c) {
-  const id = REPONSES[question] ? question : detecter(question);
-  const lignes = id === 'aide' && question !== 'aide' ? INCOMPRIS : REPONSES[id](c);
-  return { id, lignes: lignes.filter(Boolean) };
-}
 
 // Séance de sport déclarée : soutenu (souffle court) compte comme intense, tranquille comme modéré
 export function seanceDeclaree(fin, minutes, intensite) {

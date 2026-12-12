@@ -10,7 +10,7 @@ const ATTENTE_DIRECT_MS = 45000;   // sans valeur en direct après 45 s : on le 
 
 const S = {
   source: null, t0: performance.now(), mesures: [], bpm: null, derniere: 0,
-  coh: { on: false, debut: 0, cycles: {}, id: 'coherence', minutes: 5, pouls: [] }, demo: null, appareil: null, wake: null, attente: 0, dernierDessin: 0, libere: false, appareilOk: null,
+  coh: { on: false, debut: 0, cycles: {}, id: 'coherence', minutes: 5, pouls: [] }, demo: null, appareil: null, wake: null, directDepuis: 0, attente: 0, dernierDessin: 0, libere: false, appareilOk: null,
 };
 const maintenant = () => (performance.now() - S.t0) / 1000;
 const zone = bpm => zoneDe(bpm, O.fcMax());
@@ -35,6 +35,7 @@ function carte(etat, texte) {
   }
   S.attente = etat === 'mesure' ? performance.now() : 0;
   dernierPouls(etat);
+  $('#btnDirect').hidden = etat !== 'connecte';
   const b = $('#btnConnect');
   b.disabled = etat === 'connexion' || etat === 'synchro';
   b.textContent = { absent: 'Comment faire ?', deconnecte: 'Connecter', connexion: 'Connexion…', synchro: 'Synchro…', demo: 'Arrêter la démo' }[etat] ?? 'Déconnecter';
@@ -138,7 +139,7 @@ async function attendreAnnonce(a, ms = 5000) {
 // Jamais d'attente sans fin : si le navigateur ne répond pas, on abandonne au bout de 15 s et l'aide s'affiche
 const DELAI_CONNEXION = 15000;
 async function brancherAppareil(appareil, { delai = DELAI_CONNEXION, discret = false } = {}) {
-  arreterDemo(); remiseAZero();
+  arreterDemo(); remiseAZero(); S.directDepuis = 0;
   S.appareil = appareil; S.source = 'ble'; S.libere = false;
   appareil.addEventListener('gattserverdisconnected', deconnexion);
   carte('connexion', 'Connexion au bracelet…'); puce('Connexion…', '');
@@ -200,15 +201,20 @@ async function brancher(avecHistorique, delai = DELAI_CONNEXION) {
   }
   carteConnecte();
 }
-// Connecté : le pouls en direct ne tourne que pendant un exercice de Détente. Laissé allumé (ancienne version : dès la
-// connexion, écran gardé allumé), il empêchait le bracelet d'enregistrer le pouls de la nuit.
-function carteConnecte() {
-  if (S.coh.on && S.source === 'ble' && B.connecte()) {
-    B.demarrerDirect(); garderEcran();
+// Connecté et sur l'app : ton pouls en direct (0x69) pour le voir battre, 10 min au plus à chaque ouverture (puis un
+// bouton le relance), sans garder l'écran allumé. Laissé allumé toute une nuit, écran gardé allumé, le pouls en direct
+// empêchait le bracelet d'enregistrer (17/11, 9/12). Pendant un exercice de Détente : sans limite, écran allumé.
+const DIRECT_MAX_MS = 10 * 60e3;
+function carteConnecte(relance = false) {
+  if (S.source !== 'ble' || !B.connecte()) return;
+  if (relance || !S.directDepuis) S.directDepuis = Date.now();
+  if (S.coh.on || Date.now() - S.directDepuis < DIRECT_MAX_MS) {
+    B.demarrerDirect();
+    if (S.coh.on) garderEcran(); else relacherEcran();
     carte(S.bpm == null ? 'mesure' : 'direct', S.bpm == null ? 'Mesure du pouls en cours…' : null);
   } else {
     B.arreterDirect(); relacherEcran(); remiseAZero();
-    carte('connecte', 'Bracelet connecté');
+    carte('connecte', 'Pouls en direct en pause');
   }
 }
 // L'écran qui se verrouille met l'app en pause (iOS) : pendant un exercice, on le garde allumé si le navigateur le permet
@@ -387,7 +393,7 @@ function basculerCoh() {
     S.coh.debut = performance.now(); S.coh.cycles = {}; S.coh.pouls = [];
     $('#exoResultat').textContent = '';
     if (!S.source) $('#rsa').innerHTML = '–<small>bpm</small>';
-    if (S.source === 'ble') carteConnecte();
+    if (S.source === 'ble') { carteConnecte(); rendreLive(); }
     finExo = setTimeout(() => { if (S.coh.on) { basculerCoh(); O.toast(`${S.coh.minutes} min de ${exo.nom.toLowerCase()} : bien joué.`); } }, S.coh.minutes * 60000);
   } else {
     $('#orbText').textContent = 'Prêt';
@@ -481,18 +487,19 @@ export function initLive(opts) {
   $('#btnTous').hidden = matchMedia('(pointer: coarse)').matches;   // sur iPhone, « Chercher » montre déjà tout
   addEventListener('pagehide', () => liberer('page fermée'));
   $('#btnCoh').onclick = basculerCoh;
+  $('#btnDirect').onclick = () => carteConnecte(true);
   $('#exos').onclick = e => { const b = e.target.closest('[data-exo]'); if (b) choisirExo(b.dataset.exo, EXOS[b.dataset.exo].duree); };
   $('#exoDurees').onclick = e => { const b = e.target.closest('[data-duree-exo]'); if (b) choisirExo(S.coh.id, +b.dataset.dureeExo); };
   choisirExo('coherence', 5);
   // La connexion reste ouverte tant que l'app l'est ; seule la fermeture de la page libère le bracelet. Le pouls en
-  // direct s'arrête dès qu'on quitte l'app et ne reprend au retour que si un exercice de Détente est en cours.
+  // direct s'arrête dès qu'on quitte l'app (écran verrouillé compris) et reprend au retour, pour 10 min.
   document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState !== 'visible') {
       if (S.source === 'ble' && B.connecte()) B.arreterDirect();
       S.wake = null;   // le navigateur relâche l'écran de lui-même
       return;
     }
-    if (S.source === 'ble' && B.connecte()) carteConnecte();
+    if (S.source === 'ble' && B.connecte()) carteConnecte(true);
     else reconnexionAuto(!!S.appareilOk || S.libere);
   });
   reconnexionAuto();
@@ -513,6 +520,8 @@ export function initLive(opts) {
       }
     }
     if (!$('#vue-detente').hidden) dessinerOrbe();
+    if (S.directDepuis && !S.coh.on && ['mesure', 'direct'].includes($('#carteDirect').dataset.etat)
+      && Date.now() - S.directDepuis >= DIRECT_MAX_MS) carteConnecte();
     requestAnimationFrame(boucle);
   })();
 }
